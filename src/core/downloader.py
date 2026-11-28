@@ -11,6 +11,12 @@ from typing import Callable, Optional
 import yt_dlp
 from src.utils.helpers import format_bytes, format_duration, sanitize_filename
 from src.utils.diagnostics import find_ffmpeg
+from src.utils.audio_cover import (
+    select_best_thumbnail_url,
+    crop_cover_to_square,
+    embed_cover_art_in_mp3,
+)
+from src.utils.logger import log_warning
 
 class SpeedSmoother:
     """Calcula velocidade real suave e filtra picos de buffers e caches."""
@@ -86,6 +92,64 @@ class MediaDownloader:
         req = urllib.request.Request(media_url, headers=headers)
         with urllib.request.urlopen(req, timeout=15) as resp:
             return resp.read()
+
+    @staticmethod
+    def _resolve_mp3_filepath(info: Optional[dict], ydl, output_dir: str) -> Optional[str]:
+        """Resolve com segurança o caminho final do arquivo .mp3 gerado pelo yt-dlp."""
+        if not info:
+            return None
+
+        candidates = []
+        requested = info.get("requested_downloads") or []
+        for req_item in requested:
+            if isinstance(req_item, dict) and req_item.get("filepath"):
+                fp = req_item["filepath"]
+                candidates.append(fp)
+                candidates.append(os.path.splitext(fp)[0] + ".mp3")
+
+        try:
+            prepared = ydl.prepare_filename(info)
+            if prepared:
+                candidates.append(os.path.splitext(prepared)[0] + ".mp3")
+        except Exception:
+            pass
+
+        title = info.get("title", "download")
+        candidates.append(os.path.join(output_dir, f"{sanitize_filename(title)}.mp3"))
+
+        for cand in candidates:
+            if cand and cand.lower().endswith(".mp3") and os.path.isfile(cand):
+                return cand
+        return None
+
+    def _try_embed_audio_cover(
+        self,
+        info: Optional[dict],
+        mp3_path: Optional[str],
+        ffmpeg_path: Optional[str],
+        on_status: Optional[Callable[[str], None]] = None,
+    ) -> bool:
+        """Extrai, recorta em 1:1 central e injeta a capa do álbum no MP3 sem falhar o download em caso de erro."""
+        if not info or not mp3_path or not ffmpeg_path or not os.path.isfile(mp3_path):
+            return False
+
+        try:
+            thumb_url = select_best_thumbnail_url(info)
+            if not thumb_url:
+                return False
+
+            if on_status:
+                on_status("Embutindo capa do álbum no MP3...")
+
+            raw_bytes = self._download_direct_media_bytes(thumb_url)
+            if not raw_bytes:
+                return False
+
+            cover_bytes = crop_cover_to_square(raw_bytes)
+            return embed_cover_art_in_mp3(mp3_path, cover_bytes, ffmpeg_path)
+        except Exception as e:
+            log_warning(f"Não foi possível embutir capa no MP3: {e}")
+            return False
 
     def download_async(
         self,
@@ -289,7 +353,10 @@ class MediaDownloader:
 
                 try:
                     with yt_dlp.YoutubeDL(ydl_opts_item) as ydl:
-                        ydl.download([item.url])
+                        item_info = ydl.extract_info(item.url, download=True)
+                        if mode == "audio" and ffmpeg_ok and item_info:
+                            mp3_item_path = self._resolve_mp3_filepath(item_info, ydl, playlist_dir)
+                            self._try_embed_audio_cover(item_info, mp3_item_path, ffmpeg_path, on_status=on_status)
                     success_count += 1
                 except Exception as ex:
                     if "cancelado pelo usuário" in str(ex):
@@ -520,15 +587,23 @@ class MediaDownloader:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
                 if info:
-                    title = info.get("title", "download")
-                    ext = "mp3" if mode == "audio" else "mp4"
-                    safe_title = sanitize_filename(title)
-                    expected_path = os.path.join(output_dir, f"{safe_title}.{ext}")
-                    
-                    if os.path.exists(expected_path):
-                        downloaded_file_path = expected_path
+                    if mode == "audio":
+                        mp3_path = self._resolve_mp3_filepath(info, ydl, output_dir)
+                        if ffmpeg_ok:
+                            self._try_embed_audio_cover(info, mp3_path, ffmpeg_path, on_status=on_status)
+                        if mp3_path and os.path.exists(mp3_path):
+                            downloaded_file_path = mp3_path
+                        else:
+                            downloaded_file_path = output_dir
                     else:
-                        downloaded_file_path = output_dir
+                        title = info.get("title", "download")
+                        safe_title = sanitize_filename(title)
+                        expected_path = os.path.join(output_dir, f"{safe_title}.mp4")
+
+                        if os.path.exists(expected_path):
+                            downloaded_file_path = expected_path
+                        else:
+                            downloaded_file_path = output_dir
 
             if on_complete:
                 on_complete(True, "Download concluído com sucesso!", downloaded_file_path)

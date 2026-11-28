@@ -4,7 +4,7 @@
 > **Converta suas mídias com máxima qualidade e aceleração local nativa via FFmpeg.**  
 > Sem anúncios invasivos, sem pop-ups, sem redirecionamentos suspeitos e sem vírus.
 
-[![Versão](https://img.shields.io/badge/vers%C3%A3o-1.4-E50914.svg)](https://github.com/PatoDesoxigenado/NexusFetch/releases)
+[![Versão](https://img.shields.io/badge/vers%C3%A3o-1.45-E50914.svg)](https://github.com/PatoDesoxigenado/NexusFetch/releases)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-brightgreen.svg)](https://www.python.org/)
 [![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%7C%20Linux-lightgrey.svg)](https://github.com/PatoDesoxigenado/NexusFetch/releases)
@@ -33,7 +33,7 @@ O **NexusFetch** é um aplicativo portátil (*standalone*). Você não precisa i
 3. Clique em **Analisar**.
 4. **Escolha o formato e a qualidade desejada:**
    - **Vídeo (MP4):** De 360p até 4K UHD (2160p).
-   - **Áudio (MP3):** Conversão em altíssima fidelidade (320 kbps).
+   - **Áudio (MP3):** Conversão em altíssima fidelidade (320 kbps) com metadados e capa de álbum quadrada (1:1) embutida automaticamente (YouTube / YouTube Music).
    - **Playlists e Carrosséis (YouTube, Instagram e Twitter/X):** Selecione individualmente os vídeos ou imagens que quer baixar com as caixas de seleção ou use os botões *Marcar Todos* / *Desmarcar Todos*.
    - **Imagens / GIFs:** Baixe fotos em resolução original máxima (até 4K no X/Twitter e sem recorte no Instagram) ou salve GIFs diretamente em formato `.gif`.
 5. Clique em **Baixar**! O arquivo será salvo diretamente na sua pasta de **Downloads**.

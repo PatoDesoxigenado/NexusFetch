@@ -1,0 +1,11 @@
+{
+  "files": {
+    "src/utils/audio_cover.py": {
+      "summary": [
+        "Seleciona a melhor thumbnail de metadados yt-dlp e recorta o centro em quadrado 1:1 (ex.: 1280x720 -> 720x720, removendo também letterbox 4:3).",
+        "Injeta a capa JPEG como stream ID3v2.3 attached_pic (APIC) no MP3 via FFmpeg de forma atômica (os.replace).",
+        "Consumido por [[src/core/downloader.py]] após downloads em modo áudio (single, playlist e Multi-Download)."
+      ]
+    }
+  }
+}

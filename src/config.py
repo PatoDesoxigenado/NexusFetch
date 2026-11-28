@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "Nexus Fetch"
-APP_VERSION = "1.4"
+APP_VERSION = "1.45"
 APP_DESCRIPTION = "Downloader & Conversor Desktop de Alta Performance"
 
 # Resolução da Janela

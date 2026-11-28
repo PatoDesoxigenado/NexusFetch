@@ -26,6 +26,7 @@ logs/
 
 # Test samples & old versions
 tests/testes_videos_audios/
+tests/teste_thumb/
 testes_videos_audios/
 dist/versões antigas/
 *.old
