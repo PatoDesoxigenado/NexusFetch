@@ -1,7 +1,8 @@
 """Funções auxiliares para formatação e manipulação de arquivos."""
 import re
 import os
-from typing import Union
+import shutil
+from typing import Any, Dict, Union
 
 def format_bytes(bytes_count: Union[int, float, None]) -> str:
     """Converte contagem de bytes para string legível (ex: 15.4 MB)."""
@@ -38,3 +39,28 @@ def ensure_directory(path: str) -> str:
     """Garante que o diretório exista e retorna o caminho absoluto."""
     os.makedirs(path, exist_ok=True)
     return os.path.abspath(path)
+
+
+def get_ytdlp_js_opts() -> Dict[str, Any]:
+    """
+    Retorna opções de EJS (challenge solver) e runtimes JS detectados para yt-dlp 2026+,
+    priorizando ~/.nexusfetch/bin/deno e fallbacks do PATH (deno, node, bun, quickjs).
+    """
+    opts: Dict[str, Any] = {"remote_components": ["ejs:github"]}
+    runtimes: Dict[str, Dict] = {}
+
+    deno_name = "deno.exe" if os.name == "nt" else "deno"
+    local_bin = os.path.join(os.path.expanduser("~"), ".nexusfetch", "bin")
+    local_deno = os.path.join(local_bin, deno_name)
+    if os.path.isfile(local_deno):
+        if local_bin not in os.environ.get("PATH", ""):
+            os.environ["PATH"] = local_bin + os.pathsep + os.environ.get("PATH", "")
+        runtimes["deno"] = {"path": local_deno}
+
+    for rt in ("deno", "node", "bun", "quickjs"):
+        if rt not in runtimes and shutil.which(rt):
+            runtimes[rt] = {}
+
+    if runtimes:
+        opts["js_runtimes"] = runtimes
+    return opts

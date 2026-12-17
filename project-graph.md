@@ -2,13 +2,13 @@
 
 > [!NOTE]
 > Mapa estrutural e semântico para Obsidian e Otimização de Tokens do Antigravity.
-> **Atualizado em**: 2026-12-17 13:43:17 | **Stack**: Python | **Arquivos Indexados**: 59
+> **Atualizado em**: 2026-12-17 14:45:39 | **Stack**: Python | **Arquivos Indexados**: 59
 > **Legenda de Certeza**: `-->` Confirmada | `-.->` Inferida | `⚠️` Dependência Dinâmica/Desconhecida (exige validação no código).
 
 ## 1. Índice Estrutural (Visão Rápida)
 
 - **Pontos de Entrada**: [[build.bat]], [[build_exe.py]], [[build_linux.py]], [[build_linux.sh]], [[build_linux_via_wsl.bat]], [[gpg_pass.bat]], [[main.py]], [[src/__init__.py]], [[src/core/__init__.py]], [[src/ui/__init__.py]], [[src/ui/components/__init__.py]], [[src/utils/__init__.py]]
-- **⚠️ Zona Cega / Conexões Dinâmicas (23)**: [[build_exe.py]], [[build_linux.py]], [[src/core/compressor.py]], [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/core/trimmer.py]], [[src/ui/app.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/progress.py]], [[src/ui/components/trimmer_view.py]], [[src/utils/audio_cover.py]], [[src/utils/diagnostics.py]]
+- **⚠️ Zona Cega / Conexões Dinâmicas (24)**: [[build_exe.py]], [[build_linux.py]], [[src/core/compressor.py]], [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/core/trimmer.py]], [[src/ui/app.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/progress.py]], [[src/ui/components/trimmer_view.py]], [[src/utils/audio_cover.py]], [[src/utils/diagnostics.py]]
 - **Dependências Externas**: `PIL`, `PyInstaller`, `certifi`, `ctypes`, `curl_cffi`, `customtkinter`, `dataclasses`, `datetime`, `enum`, `glob`, `html`, `importlib`, `io`, `json`, `logging`, `math`, `os`, `pathlib`, `pytest`, `queue`, `re`, `shutil`, `socket`, `src`, `ssl`
 
 ## 2. Grafo de Relacionamentos (Mermaid.js)
@@ -111,7 +111,7 @@ graph TD
     n_tests_test_carousel_py["[[tests/test_carousel.py]]"] --> n_src_core_downloader_py["[[src/core/downloader.py]] ⚠️"]
     n_tests_test_carousel_py["[[tests/test_carousel.py]]"] --> n_src_core_metadata_py["[[src/core/metadata.py]] ⚠️"]
     n_tests_test_converter_py["[[tests/test_converter.py]] ⚠️"] --> n_src_core_converter_py["[[src/core/converter.py]] ⚠️"]
-    n_tests_test_diagnostics_py["[[tests/test_diagnostics.py]]"] --> n_src_utils_diagnostics_py["[[src/utils/diagnostics.py]] ⚠️"]
+    n_tests_test_diagnostics_py["[[tests/test_diagnostics.py]] ⚠️"] --> n_src_utils_diagnostics_py["[[src/utils/diagnostics.py]] ⚠️"]
     n_tests_test_downloader_py["[[tests/test_downloader.py]]"] --> n_src_core_downloader_py["[[src/core/downloader.py]] ⚠️"]
     n_tests_test_downloader_py["[[tests/test_downloader.py]]"] --> n_src_core_metadata_py["[[src/core/metadata.py]] ⚠️"]
     n_tests_test_downloader_py["[[tests/test_downloader.py]]"] --> n_src_utils_helpers_py["[[src/utils/helpers.py]]"]
@@ -127,6 +127,7 @@ graph TD
     n_tests_test_trimmer_py["[[tests/test_trimmer.py]] ⚠️"] --> n_src_core_trimmer_py["[[src/core/trimmer.py]] ⚠️"]
     n_tests_test_trimmer_py["[[tests/test_trimmer.py]] ⚠️"] --> n_src_ui_components_navbar_py["[[src/ui/components/navbar.py]]"]
     n_tests_test_trimmer_py["[[tests/test_trimmer.py]] ⚠️"] --> n_src_ui_components_trimmer_view_py["[[src/ui/components/trimmer_view.py]] ⚠️"]
+    n_tests_test_trimmer_py["[[tests/test_trimmer.py]] ⚠️"] --> n_src_utils_helpers_py["[[src/utils/helpers.py]]"]
     n_tests_test_ui_theme_and_shortcuts_py["[[tests/test_ui_theme_and_shortcuts.py]]"] --> n_src_config_py["[[src/config.py]]"]
     n_tests_test_ui_theme_and_shortcuts_py["[[tests/test_ui_theme_and_shortcuts.py]]"] --> n_src_ui_theme_py["[[src/ui/theme.py]]"]
     n_tests_test_updater_py["[[tests/test_updater.py]] ⚠️"] --> n_src_utils_updater_py["[[src/utils/updater.py]] ⚠️"]
@@ -136,7 +137,6 @@ graph TD
     n_README_md["[[README.md]]"] -.->|inferida| n_build_bat["[[build.bat]]"]
     n_README_md["[[README.md]]"] -.->|inferida| n_build_linux_sh["[[build_linux.sh]]"]
     n_build_linux_py["[[build_linux.py]] ⚠️"] -.->|inferida| n_build_linux_sh["[[build_linux.sh]]"]
-    n_build_linux_sh["[[build_linux.sh]]"] -.->|inferida| n_build_linux_via_wsl_bat["[[build_linux_via_wsl.bat]]"]
     class n_build_linux_py dynamic;
     class n_src_core_compressor_py dynamic;
     class n_src_core_converter_py dynamic;
@@ -156,6 +156,7 @@ graph TD
     class n_src_utils_updater_py dynamic;
     class n_tests_test_audio_cover_py dynamic;
     class n_tests_test_converter_py dynamic;
+    class n_tests_test_diagnostics_py dynamic;
     class n_tests_test_extra_features_py dynamic;
     class n_tests_test_trimmer_py dynamic;
     class n_tests_test_updater_py dynamic;
@@ -400,18 +401,18 @@ graph TD
 
 ### [[src/utils/diagnostics.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `class DiagnosticResult`, `def find_ffmpeg()`, `def install_ffmpeg_auto()`, `def check_internet()`, `def check_write_permission()`, `def run_startup_diagnostics()`
-- **Dependências Confirmadas**: [[src/config.py]], [[src/utils/logger.py]] | *Externas*: `dataclasses`, `os`, `shutil`, `socket`, `subprocess`, `sys`, `tarfile`, `tempfile`, `time`, `typing`
+- **Símbolos principais**: `def _get_ssl_context()`, `class DiagnosticResult`, `def find_ffmpeg()`, `def install_ffmpeg_auto()`, `def find_js_runtime()`, `def install_deno_auto()`, `def check_internet()`, `def check_write_permission()`, `def run_startup_diagnostics()`
+- **Dependências Confirmadas**: [[src/config.py]], [[src/utils/logger.py]] | *Externas*: `certifi`, `dataclasses`, `os`, `shutil`, `socket`, `ssl`, `subprocess`, `sys`, `tarfile`, `tempfile`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa (Confirmado) / Impacto**: [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/ui/app.py]], [[src/ui/components/diag_modal.py]], [[tests/test_diagnostics.py]] → *Impacto indireto*: [[main.py]], [[src/core/compressor.py]], [[src/core/trimmer.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/format_bar.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/preview.py]], [[src/ui/components/trimmer_view.py]], [[tests/test_audio_cover.py]]
 - **Testes associados**: [[tests/test_diagnostics.py]]
 
 ### [[src/utils/helpers.py]]
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def format_bytes()`, `def format_duration()`, `def sanitize_filename()`, `def ensure_directory()`
-- **Dependências Confirmadas**: Nenhuma interna | *Externas*: `os`, `re`, `typing`
-- **Quem usa (Confirmado) / Impacto**: [[src/core/compressor.py]], [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/core/trimmer.py]], [[src/ui/components/format_bar.py]], [[src/ui/components/preview.py]], [[tests/test_downloader.py]] → *Impacto indireto*: [[main.py]], [[src/ui/app.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/trimmer_view.py]], [[tests/test_audio_cover.py]], [[tests/test_carousel.py]], [[tests/test_converter.py]], [[tests/test_extra_features.py]]
-- **Testes associados**: [[tests/test_downloader.py]]
+- **Símbolos principais**: `def format_bytes()`, `def format_duration()`, `def sanitize_filename()`, `def ensure_directory()`, `def get_ytdlp_js_opts()`
+- **Dependências Confirmadas**: Nenhuma interna | *Externas*: `os`, `re`, `shutil`, `typing`
+- **Quem usa (Confirmado) / Impacto**: [[src/core/compressor.py]], [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/core/trimmer.py]], [[src/ui/components/format_bar.py]], [[src/ui/components/preview.py]], [[tests/test_downloader.py]], [[tests/test_trimmer.py]] → *Impacto indireto*: [[main.py]], [[src/ui/app.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/trimmer_view.py]], [[tests/test_audio_cover.py]], [[tests/test_carousel.py]], [[tests/test_converter.py]], [[tests/test_extra_features.py]]
+- **Testes associados**: [[tests/test_downloader.py]], [[tests/test_trimmer.py]]
 
 ### [[src/utils/logger.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
@@ -468,10 +469,11 @@ graph TD
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta
 
-### [[tests/test_diagnostics.py]]
+### [[tests/test_diagnostics.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def test_find_ffmpeg()`, `def test_check_write_permission()`, `def test_run_startup_diagnostics()`
-- **Dependências Confirmadas**: [[src/utils/diagnostics.py]] | *Externas*: `os`, `tempfile`
+- **Símbolos principais**: `def test_find_ffmpeg()`, `def test_check_write_permission()`, `def test_run_startup_diagnostics()`, `def test_find_js_runtime_detects_local_deno()`, `def test_install_deno_auto_extracts_and_verifies()`
+- **Dependências Confirmadas**: [[src/utils/diagnostics.py]] | *Externas*: `io`, `os`, `tempfile`, `unittest`, `zipfile`
+- **⚠️ Dependências Desconhecidas / Dinâmicas**: reflection (`getattr`/`setattr`), chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta
 
 ### [[tests/test_downloader.py]]
@@ -489,9 +491,9 @@ graph TD
 
 ### [[tests/test_trimmer.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def test_parse_and_format_timestamps()`, `def test_validate_trim_range()`, `def test_remote_command_uses_input_seeking_before_i()`, `def test_local_trim_real_ffmpeg()`, `def ctk_trim_root()`, `def test_ui_trimmer_view_and_navbar_menu()`, `def test_remote_format_selector_prioritizes_https()`
-- **Dependências Confirmadas**: [[src/config.py]], [[src/core/converter.py]], [[src/core/trimmer.py]], [[src/ui/components/navbar.py]], [[src/ui/components/trimmer_view.py]] | *Externas*: `customtkinter`, `os`, `pytest`, `subprocess`
-- **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
+- **Símbolos principais**: `def test_parse_and_format_timestamps()`, `def test_validate_trim_range()`, `def test_remote_command_uses_input_seeking_before_i()`, `def test_local_trim_real_ffmpeg()`, `def ctk_trim_root()`, `def test_ui_trimmer_view_and_navbar_menu()`, `def test_remote_format_selector_prioritizes_https()`, `def test_get_ytdlp_js_opts_detects_runtimes()`, `def test_trim_remote_aborts_immediately_on_hls_precheck()`
+- **Dependências Confirmadas**: [[src/config.py]], [[src/core/converter.py]], [[src/core/trimmer.py]], [[src/ui/components/navbar.py]], [[src/ui/components/trimmer_view.py]], [[src/utils/helpers.py]] | *Externas*: `customtkinter`, `os`, `pytest`, `subprocess`
+- **⚠️ Dependências Desconhecidas / Dinâmicas**: reflection (`getattr`/`setattr`), chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta
 
 ### [[tests/test_ui_theme_and_shortcuts.py]]

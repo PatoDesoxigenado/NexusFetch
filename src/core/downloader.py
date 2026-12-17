@@ -9,7 +9,7 @@ import threading
 import urllib.request
 from typing import Callable, Optional
 import yt_dlp
-from src.utils.helpers import format_bytes, format_duration, sanitize_filename
+from src.utils.helpers import format_bytes, format_duration, sanitize_filename, get_ytdlp_js_opts
 from src.utils.diagnostics import find_ffmpeg
 from src.utils.audio_cover import (
     select_best_thumbnail_url,
@@ -330,6 +330,7 @@ class MediaDownloader:
                     "nocheckcertificate": True,
                     "windowsfilenames": True,
                 }
+                ydl_opts_item.update(get_ytdlp_js_opts())
                 if ffmpeg_location:
                     ydl_opts_item["ffmpeg_location"] = ffmpeg_location
 
@@ -449,6 +450,7 @@ class MediaDownloader:
                     "no_warnings": True,
                     "format": "best",
                 }
+                ydl_opts_gif.update(get_ytdlp_js_opts())
                 self._apply_twitter_single_item_filter(url, ydl_opts_gif)
                 if ffmpeg_location:
                     ydl_opts_gif["ffmpeg_location"] = ffmpeg_location
@@ -547,6 +549,7 @@ class MediaDownloader:
             "nocheckcertificate": True,
             "windowsfilenames": True,
         }
+        ydl_opts.update(get_ytdlp_js_opts())
         self._apply_twitter_single_item_filter(url, ydl_opts)
 
         if ffmpeg_location:

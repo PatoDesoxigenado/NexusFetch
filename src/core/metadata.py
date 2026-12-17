@@ -11,7 +11,7 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Optional, List, Dict
 import yt_dlp
-from src.utils.helpers import format_bytes, format_duration, sanitize_filename
+from src.utils.helpers import format_bytes, format_duration, sanitize_filename, get_ytdlp_js_opts
 from src.utils.diagnostics import find_ffmpeg
 from src.utils.logger import log_info, log_error, log_warning
 from src.utils.validators import is_playlist_url
@@ -627,6 +627,7 @@ def extract_media_info(url: str) -> MediaMetadata:
         'no_warnings': True,
         'ignoreerrors': True if is_playlist else False,
     }
+    ydl_opts.update(get_ytdlp_js_opts())
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:

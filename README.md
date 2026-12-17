@@ -23,6 +23,10 @@ O **NexusFetch** é um aplicativo portátil (*standalone*). Você não precisa i
 > 💡 **Usuários Linux:** Após baixar, abra o terminal na pasta do arquivo e libere permissão de execução:  
 > `chmod +x NexusFetch && ./NexusFetch`
 
+> ⚠️ **Aviso sobre Windows Defender / SmartScreen (Falso Positivo):**  
+> Como o `NexusFetch.exe` é empacotado em executável único Python (`PyInstaller --onefile`) e **não possui certificado comercial pago de assinatura digital**, o Windows SmartScreen ou a heurística por IA do Microsoft Defender (detecções terminadas em `!ml`) podem ocasionalmente sinalizar o arquivo como "desconhecido" ou suspeito ao baixar pelo navegador.  
+> O projeto é **100% Open Source**: você pode auditar todo o código-fonte aqui no repositório ou compilar seu próprio executável localmente com `python build_exe.py`. Caso o Defender bloqueie o download/abertura, acesse **Segurança do Windows → Histórico de proteção** e selecione **Permitir no dispositivo** (ou clique em **Mais informações → Executar assim mesmo** no SmartScreen).
+
 ---
 
 ## 📖 Como Usar (Passo a Passo Rápido)
@@ -53,8 +57,8 @@ O **NexusFetch** é um aplicativo portátil (*standalone*). Você não precisa i
 - **📋 Multi-Download (Fila de Links):** baixe até 10 links em sequência com validação prévia, reordenação e formato individual por item.
 - **✂️ Recorte Rápido (Trim / Clip):** recorte apenas o trecho desejado de links (YouTube até 4K, Twitter/X, Instagram) **sem baixar o vídeo inteiro**, ou corte arquivos locais instantaneamente sem perda de qualidade.
 
-> 🛠️ **E o FFmpeg?**  
-> O programa verifica automaticamente se o FFmpeg está instalado. Se não estiver, **ele oferece um botão de 1 clique que baixa e configura tudo sozinho**, sem você precisar abrir navegador nem mexer em configurações do sistema!
+> 🛠️ **E o FFmpeg e o motor 4K (Deno)?**  
+> O programa verifica automaticamente se o **FFmpeg** e um **runtime JS (Deno/Node)** estão instalados. Se faltarem em um PC recém-formatado, **ele baixa e configura tudo automaticamente em `~/.nexusfetch/bin`** (com 1 clique para o FFmpeg e em segundo plano para o Deno), sem você precisar instalar dependências manualmente!
 
 ---
 

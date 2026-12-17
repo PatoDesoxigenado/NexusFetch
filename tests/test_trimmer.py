@@ -190,3 +190,56 @@ def test_remote_format_selector_prioritizes_https():
 
     sel_1080 = _build_remote_format_selector(audio_only=False, max_height=1080)
     assert sel_1080.startswith("bestvideo[protocol=https][vcodec^=avc1][height<=1080]+bestaudio[protocol=https]")
+
+
+def test_get_ytdlp_js_opts_detects_runtimes(tmp_path, monkeypatch):
+    from src.utils.helpers import get_ytdlp_js_opts
+    monkeypatch.setattr(os.path, "expanduser", lambda p: str(tmp_path) if p == "~" else p)
+    monkeypatch.setattr("shutil.which", lambda name: f"C:/bin/{name}.exe" if name in ("deno", "node") else None)
+    opts = get_ytdlp_js_opts()
+    assert opts["remote_components"] == ["ejs:github"]
+    assert opts["js_runtimes"] == {"deno": {}, "node": {}}
+
+    # Agora cria deno local em ~/.nexusfetch/bin e valida prioridade com path explícito
+    bin_dir = tmp_path / ".nexusfetch" / "bin"
+    bin_dir.mkdir(parents=True)
+    deno_file = bin_dir / ("deno.exe" if os.name == "nt" else "deno")
+    deno_file.write_bytes(b"fake")
+    opts_local = get_ytdlp_js_opts()
+    assert opts_local["js_runtimes"]["deno"] == {"path": str(deno_file)}
+
+
+def test_trim_remote_aborts_immediately_on_hls_precheck(tmp_path, monkeypatch):
+    class FakeYdl:
+        def __init__(self, opts):
+            self.opts = opts
+            self.process_called = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def extract_info(self, url, download=False):
+            return {
+                "title": "Fake Video",
+                "requested_formats": [
+                    {"format_id": "628", "height": 2160, "protocol": "m3u8_native", "url": "https://manifest.googlevideo.com/a.m3u8"},
+                    {"format_id": "234", "height": None, "protocol": "m3u8_native", "url": "https://manifest.googlevideo.com/b.m3u8"},
+                ],
+            }
+        def process_ie_result(self, info, download=False):
+            self.process_called = True
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", FakeYdl)
+    trimmer = MediaTrimmer()
+    ok, err, out_path = trimmer._trim_remote_via_ytdlp(
+        url="https://youtu.be/YDYOgEvafH8",
+        start_sec=4200.0,
+        end_sec=4260.0,
+        output_path=str(tmp_path / "out.mp4"),
+        ffmpeg_exe="ffmpeg",
+        audio_only=False,
+        max_height=None,
+    )
+    assert ok is False
+    assert out_path is None
+    assert "apenas stream HLS" in err

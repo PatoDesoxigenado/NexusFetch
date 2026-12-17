@@ -1,17 +1,30 @@
 """Diagnóstico de inicialização e verificação de ambiente do sistema."""
 import os
 import sys
+import ssl
 import time
 import shutil
 import socket
 import zipfile
 import tarfile
 import tempfile
+import threading
 import subprocess
 import urllib.request
 from dataclasses import dataclass
 from typing import Optional, List, Callable
 from src.utils.logger import log_info, log_error, log_warning
+
+_DENO_INSTALL_LOCK = threading.Lock()
+
+
+def _get_ssl_context() -> ssl.SSLContext:
+    """Retorna contexto SSL com CAs do certifi para evitar CERTIFICATE_VERIFY_FAILED em PCs limpos."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
 
 @dataclass
 class DiagnosticResult:
@@ -116,7 +129,7 @@ def install_ffmpeg_auto(on_progress: Optional[Callable[[float, str], None]] = No
                 headers={"User-Agent": "Mozilla/5.0 (NexusFetch Automator)"}
             )
 
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=30, context=_get_ssl_context()) as resp:
                 total_bytes = int(resp.getheader("Content-Length", 0))
                 downloaded = 0
                 start_time = time.time()
@@ -196,6 +209,139 @@ def install_ffmpeg_auto(on_progress: Optional[Callable[[float, str], None]] = No
                     pass
 
     return False, f"Falha na instalação automática do FFmpeg: {last_error}"
+
+
+def find_js_runtime() -> tuple[bool, Optional[str], Optional[str]]:
+    """
+    Procura um runtime JS compatível com o yt-dlp (Deno, Node, Bun ou QuickJS),
+    priorizando ~/.nexusfetch/bin/deno e depois o PATH do sistema.
+    """
+    user_bin = os.path.join(os.path.expanduser("~"), ".nexusfetch", "bin")
+    deno_name = "deno.exe" if os.name == "nt" else "deno"
+    local_deno = os.path.join(user_bin, deno_name)
+
+    if os.path.isfile(local_deno):
+        if user_bin not in os.environ.get("PATH", ""):
+            os.environ["PATH"] = user_bin + os.pathsep + os.environ.get("PATH", "")
+        return True, "deno", local_deno
+
+    for rt in ("deno", "node", "bun", "quickjs"):
+        found = shutil.which(rt)
+        if found:
+            return True, rt, found
+
+    return False, None, None
+
+
+def install_deno_auto(on_progress: Optional[Callable[[float, str], None]] = None) -> tuple[bool, str]:
+    """
+    Baixa e instala automaticamente o runtime Deno em ~/.nexusfetch/bin/
+    para garantir suporte total ao solver EJS do YouTube em PCs limpos.
+    """
+    with _DENO_INSTALL_LOCK:
+        ok_existing, rt_name, _ = find_js_runtime()
+        if ok_existing and rt_name:
+            return True, f"Runtime JS já disponível: {rt_name}"
+
+        target_bin = os.path.join(os.path.expanduser("~"), ".nexusfetch", "bin")
+        os.makedirs(target_bin, exist_ok=True)
+
+        is_win = (os.name == "nt")
+        deno_exe_name = "deno.exe" if is_win else "deno"
+        download_url = (
+            "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
+            if is_win else
+            "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip"
+        )
+
+        temp_zip = os.path.join(tempfile.gettempdir(), "nexus_deno_download.zip")
+        temp_extracted = os.path.join(target_bin, f".tmp_{deno_exe_name}")
+        final_deno = os.path.join(target_bin, deno_exe_name)
+
+        try:
+            if on_progress:
+                on_progress(5.0, "Configurando motor JS (Deno) para vídeos 4K...")
+
+            req = urllib.request.Request(
+                download_url,
+                headers={"User-Agent": "Mozilla/5.0 (NexusFetch Automator)"}
+            )
+            with urllib.request.urlopen(req, timeout=45, context=_get_ssl_context()) as resp:
+                total_bytes = int(resp.getheader("Content-Length", 0))
+                downloaded = 0
+                last_update = 0.0
+                with open(temp_zip, "wb") as f_out:
+                    while True:
+                        chunk = resp.read(512 * 1024)
+                        if not chunk:
+                            break
+                        f_out.write(chunk)
+                        downloaded += len(chunk)
+                        now = time.time()
+                        if on_progress and (now - last_update > 0.25 or downloaded == total_bytes):
+                            last_update = now
+                            pct = (downloaded / total_bytes * 85.0) if total_bytes > 0 else 50.0
+                            dl_mb = downloaded / (1024 * 1024)
+                            tot_mb = total_bytes / (1024 * 1024) if total_bytes > 0 else 0
+                            if tot_mb > 0:
+                                on_progress(pct, f"Instalando motor JS (Deno)... {dl_mb:.1f} / {tot_mb:.1f} MB")
+                            else:
+                                on_progress(pct, f"Instalando motor JS (Deno)... {dl_mb:.1f} MB")
+
+            if on_progress:
+                on_progress(92.0, "Extraindo runtime Deno...")
+
+            extracted_ok = False
+            with zipfile.ZipFile(temp_zip, "r") as zf:
+                for member in zf.namelist():
+                    if os.path.basename(member).lower() == deno_exe_name:
+                        with zf.open(member) as src, open(temp_extracted, "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+                        extracted_ok = True
+                        break
+
+            if not extracted_ok or not os.path.isfile(temp_extracted):
+                return False, "Binário do Deno não encontrado no pacote oficial."
+
+            if not is_win:
+                os.chmod(temp_extracted, 0o755)
+
+            os.replace(temp_extracted, final_deno)
+            if target_bin not in os.environ.get("PATH", ""):
+                os.environ["PATH"] = target_bin + os.pathsep + os.environ.get("PATH", "")
+
+            startupinfo = None
+            creationflags = 0
+            if is_win:
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                startupinfo.wShowWindow = subprocess.SW_HIDE
+                creationflags = 0x08000000
+
+            proc = subprocess.run(
+                [final_deno, "--version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=8,
+                startupinfo=startupinfo,
+                creationflags=creationflags,
+            )
+            if proc.returncode == 0:
+                log_info(f"Runtime Deno instalado automaticamente em: {final_deno}")
+                if on_progress:
+                    on_progress(100.0, "Motor JS (Deno) configurado com sucesso!")
+                return True, f"Motor JS (Deno) instalado com sucesso em {final_deno}!"
+            return False, "Deno extraído, mas falhou na verificação de execução."
+        except Exception as e:
+            log_error(f"Falha ao instalar Deno automaticamente: {e}")
+            return False, f"Falha na instalação automática do Deno: {e}"
+        finally:
+            for p in (temp_zip, temp_extracted):
+                if os.path.exists(p):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
 
 def check_internet(timeout: float = 2.0) -> bool:
     """Verifica conexão ativa de internet via socket rápido."""

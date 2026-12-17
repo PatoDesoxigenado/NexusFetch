@@ -269,18 +269,29 @@ class NexusFetchApp(ctk.CTk):
 
     def _start_background_update_checks(self):
         """Inicia verificação em segundo plano do motor yt-dlp e de novas versões do aplicativo."""
-        # 1. Thread de atualização do motor yt-dlp
+        # 1. Thread de atualização do motor yt-dlp + runtime JS (Deno) para PCs limpos
         def ytdlp_worker():
             try:
                 from src.utils.updater import check_and_update_ytdlp
+                from src.utils.diagnostics import find_js_runtime, install_deno_auto
                 def on_status(msg):
                     self.run_on_ui(self.url_bar.set_system_busy, True, msg)
 
                 updated, message = check_and_update_ytdlp(on_status=on_status)
-                if updated:
+
+                has_js, _, _ = find_js_runtime()
+                deno_installed = False
+                deno_msg = ""
+                if not has_js:
+                    deno_installed, deno_msg = install_deno_auto(
+                        on_progress=lambda _pct, msg: on_status(msg)
+                    )
+
+                if updated or deno_installed:
+                    final_msg = message if updated else deno_msg
                     def notify_done():
                         self.url_bar.set_system_busy(False)
-                        self.url_bar.show_info(message)
+                        self.url_bar.show_info(final_msg)
                         self.after(4500, self.url_bar.clear_feedback)
                     self.run_on_ui(notify_done)
                 else:

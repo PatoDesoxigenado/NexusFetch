@@ -14,7 +14,7 @@ from src.core.converter import (
     probe_media_file,
     is_encoder_available,
 )
-from src.utils.helpers import format_duration, sanitize_filename, ensure_directory
+from src.utils.helpers import format_duration, sanitize_filename, ensure_directory, get_ytdlp_js_opts
 from src.utils.logger import log_info, log_error, log_warning
 from src.utils.validators import detect_platform, clean_url
 
@@ -221,6 +221,7 @@ def _resolve_remote_streams(
         "format": fmt,
         "socket_timeout": 15,
     }
+    ydl_opts.update(get_ytdlp_js_opts())
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -297,6 +298,7 @@ def analyze_trim_source(source: str) -> TrimSourceInfo:
             "skip_download": True,
             "socket_timeout": 15,
         }
+        ydl_opts.update(get_ytdlp_js_opts())
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(cleaned_url, download=False)
             if not info:
@@ -563,8 +565,10 @@ class MediaTrimmer:
             "force_keyframes_at_cuts": False,
             "progress_hooks": [progress_hook],
             "logger": _YtdlpTrimmerLogger(),
+            "external_downloader_args": {"ffmpeg_i": ["-rw_timeout", "20000000"]},
             "socket_timeout": 20,
         }
+        ydl_opts.update(get_ytdlp_js_opts())
 
         if audio_only:
             ydl_opts["postprocessors"] = [
@@ -578,7 +582,7 @@ class MediaTrimmer:
             ydl_opts["merge_output_format"] = "mp4"
 
         if on_progress:
-            on_progress(0.06, "Conectando e recortando apenas o trecho...")
+            on_progress(0.06, "Conectando e analisando streams...")
 
         stop_watch = threading.Event()
         watch_start = time.monotonic()
@@ -603,27 +607,60 @@ class MediaTrimmer:
                     pass
 
                 elapsed = time.monotonic() - watch_start
-                # Progresso suave assintótico (0.12 -> 0.88) enquanto FFmpegFD trabalha sem emitir hooks
-                pct = min(0.88, 0.12 + 0.76 * (1.0 - 1.0 / (1.0 + elapsed / 12.0)))
                 if bytes_on_disk > 0:
+                    pct = min(0.90, 0.25 + 0.65 * (1.0 - 1.0 / (1.0 + elapsed / 15.0)))
                     on_progress(pct, f"Baixando trecho... {bytes_on_disk / 1048576:.1f} MB ({int(elapsed)}s)")
                 else:
-                    on_progress(pct, f"Conectando e posicionando no trecho... ({int(elapsed)}s)")
-
-        watch_thread = threading.Thread(target=_watch_progress, daemon=True)
-        watch_thread.start()
+                    pct = min(0.25, 0.08 + 0.17 * (1.0 - 1.0 / (1.0 + elapsed / 8.0)))
+                    if elapsed > 35:
+                        on_progress(pct, f"Aguardando resposta do servidor... ({int(elapsed)}s)")
+                    else:
+                        on_progress(pct, f"Conectando e posicionando no trecho... ({int(elapsed)}s)")
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                ydl.download([url])
+                info = ydl.extract_info(url, download=False)
+                if not info:
+                    return False, "Não foi possível obter streams para recorte.", None
+                if "entries" in info and info["entries"]:
+                    info = info["entries"][0]
+
+                req_fmts = info.get("requested_formats") or [info]
+                fmt_summary = [
+                    (f.get("format_id"), f.get("height"), f.get("protocol"))
+                    for f in req_fmts
+                ]
+                log_info(f"[Trimmer] Streams selecionados: {fmt_summary}")
+
+                has_hls = any(
+                    "m3u8" in str(f.get("protocol") or "").lower()
+                    or ".m3u8" in str(f.get("url") or "").lower()
+                    for f in req_fmts
+                )
+                if start_sec > 30 and has_hls:
+                    log_warning(f"[Trimmer] Pre-check abortou recorte distante sobre stream HLS: {fmt_summary}")
+                    return (
+                        False,
+                        "O YouTube retornou apenas stream HLS para este vídeo (sem link HTTP direto para salto rápido). "
+                        "Tente outra qualidade (ex.: 1080p/720p) ou verifique se o Deno/Node.js está acessível.",
+                        None,
+                    )
+
+                if on_progress:
+                    on_progress(0.10, "Baixando apenas o trecho selecionado...")
+
+                watch_thread = threading.Thread(target=_watch_progress, daemon=True)
+                watch_thread.start()
+                try:
+                    ydl.process_ie_result(info, download=True)
+                finally:
+                    stop_watch.set()
+                    watch_thread.join(timeout=1.0)
         except _CancelTrimError:
             return False, "Recorte cancelado pelo usuário.", None
         except Exception as e:
             log_error(f"[Trimmer] Falha em _trim_remote_via_ytdlp: {e}")
             return False, str(e), None
-        finally:
-            stop_watch.set()
-            watch_thread.join(timeout=1.0)
 
         if os.path.exists(expected_out) and os.path.getsize(expected_out) > 0:
             return True, "", expected_out
@@ -710,6 +747,8 @@ class MediaTrimmer:
                     on_progress=on_progress,
                 )
                 if not ok and not self._cancel_event.is_set():
+                    if err and "apenas stream HLS" in err:
+                        return False, err, None
                     log_warning(f"[Trimmer] yt-dlp download_ranges falhou ({err[:120]}). Tentando seek direto FFmpeg...")
                     video_url, audio_url, headers, _ = _resolve_remote_streams(
                         url=source_info.source,
