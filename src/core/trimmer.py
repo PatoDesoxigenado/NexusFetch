@@ -646,6 +646,7 @@ class MediaTrimmer:
                     f"[Trimmer] Iniciando recorte remoto ({format_timestamp_hms(start_sec)} -> "
                     f"{format_timestamp_hms(end_sec)}, max_height={max_height}, audio_only={audio_only}): {source_info.source}"
                 )
+                log_info(f"[Trimmer] FFmpeg selecionado: {ffmpeg_exe}")
                 if on_progress:
                     on_progress(0.05, "Analisando e obtendo streams diretos...")
 

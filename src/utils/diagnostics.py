@@ -16,6 +16,7 @@ from typing import Optional, List, Callable
 from src.utils.logger import log_info, log_error, log_warning
 
 _DENO_INSTALL_LOCK = threading.Lock()
+_FFMPEG_INSTALL_LOCK = threading.Lock()
 
 
 def _get_ssl_context() -> ssl.SSLContext:
@@ -40,175 +41,250 @@ class DiagnosticResult:
     def is_all_ok(self) -> bool:
         return self.ffmpeg_available and self.internet_available and self.write_permission
 
-def find_ffmpeg() -> tuple[bool, Optional[str], Optional[str]]:
-    """Procura pelo FFmpeg no PATH do sistema, diretório da aplicação e pasta local do usuário."""
+def _prepend_to_path(directory: str) -> None:
+    """Move ou adiciona `directory` ao início de PATH para garantir prioridade em subprocessos e yt-dlp."""
+    if not directory:
+        return
+    norm_target = os.path.normcase(os.path.abspath(directory))
+    current_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    filtered = [p for p in current_parts if os.path.normcase(os.path.abspath(p)) != norm_target]
+    os.environ["PATH"] = directory + os.pathsep + os.pathsep.join(filtered)
+
+
+def is_ffmpeg_build_compatible(version_output: str, platform_name: Optional[str] = None) -> tuple[bool, str]:
+    """
+    Valida se o build do FFmpeg é compatível com seek HTTP/HTTPS remoto no Windows.
+    Builds com `--enable-schannel` (sem GnuTLS/OpenSSL) travam em seek de MP4 fragmentado no Windows.
+    """
+    plat = platform_name if platform_name is not None else os.name
+    if plat == "nt":
+        lower_out = (version_output or "").lower()
+        if "--enable-schannel" in lower_out and "--enable-gnutls" not in lower_out and "--enable-openssl" not in lower_out:
+            return (
+                False,
+                "Build do FFmpeg usa Schannel TLS (trava em seek HTTPS remoto no Windows; necessário GnuTLS/OpenSSL como gyan.dev).",
+            )
+    return True, ""
+
+
+def _inspect_ffmpeg_binary(exe_path: str) -> tuple[bool, bool, str, str]:
+    """Executa `exe_path -version` e retorna (executavel, compativel, primeira_linha, motivo_incompatibilidade)."""
+    try:
+        startupinfo = None
+        creationflags = 0
+        if os.name == "nt":
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = subprocess.SW_HIDE
+            creationflags = 0x08000000
+
+        proc = subprocess.run(
+            [exe_path, "-version"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3,
+            startupinfo=startupinfo,
+            creationflags=creationflags,
+        )
+        if proc.returncode == 0:
+            out = proc.stdout or ""
+            first_line = out.splitlines()[0].strip() if out else "Disponível"
+            compat, reason = is_ffmpeg_build_compatible(out)
+            return True, compat, first_line, reason
+    except Exception:
+        pass
+    return False, False, "", "Falha ao executar binário FFmpeg"
+
+
+def _list_ffmpeg_candidates() -> List[str]:
+    """Lista todos os executáveis candidatos do FFmpeg em ordem de prioridade, sem duplicatas."""
     app_dir = os.path.dirname(os.path.abspath(sys.argv[0]))
     user_bin = os.path.join(os.path.expanduser("~"), ".nexusfetch", "bin")
+    exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
 
-    is_win = (os.name == "nt")
-    exe_name = "ffmpeg.exe" if is_win else "ffmpeg"
-
-    possible_local_paths = [
+    raw_candidates: List[str] = [
         os.path.join(app_dir, exe_name),
         os.path.join(app_dir, "bin", exe_name),
         os.path.join(app_dir, "_internal", "bin", exe_name),
         os.path.join(user_bin, exe_name),
     ]
-    
-    ffmpeg_exe = None
-    for p in possible_local_paths:
-        if os.path.isfile(p):
-            ffmpeg_exe = p
-            # Adiciona ao PATH da sessão atual para subprocessos e yt-dlp
-            bin_dir = os.path.dirname(p)
-            if bin_dir not in os.environ.get("PATH", ""):
-                os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
-            break
-            
-    # 2. Se não achou local, checa PATH global do sistema
-    if not ffmpeg_exe:
-        ffmpeg_exe = shutil.which("ffmpeg")
+    for path_dir in os.environ.get("PATH", "").split(os.pathsep):
+        cleaned = path_dir.strip().strip('"')
+        if cleaned:
+            raw_candidates.append(os.path.join(cleaned, exe_name))
 
-    if not ffmpeg_exe:
-        return False, None, None
+    which_ff = shutil.which("ffmpeg")
+    if which_ff:
+        raw_candidates.append(which_ff)
 
-    # Tenta executar para pegar a versão
-    try:
-        startupinfo = None
-        if os.name == 'nt':
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            startupinfo.wShowWindow = subprocess.SW_HIDE
+    seen = set()
+    candidates: List[str] = []
+    for cand in raw_candidates:
+        if not cand or not os.path.isfile(cand):
+            continue
+        norm = os.path.normcase(os.path.abspath(cand))
+        if norm not in seen:
+            seen.add(norm)
+            candidates.append(cand)
+    return candidates
 
-        proc = subprocess.run(
-            [ffmpeg_exe, "-version"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=3,
-            startupinfo=startupinfo
-        )
-        if proc.returncode == 0:
-            first_line = proc.stdout.splitlines()[0] if proc.stdout else "Disponível"
-            return True, ffmpeg_exe, first_line
-    except Exception:
-        pass
 
-    return True, ffmpeg_exe, "Instalado"
+def find_ffmpeg_detailed() -> tuple[bool, Optional[str], Optional[str], bool, str]:
+    """
+    Procura todos os FFmpegs disponíveis e prioriza um build compatível com seek HTTP/HTTPS.
+    Retorna: (disponivel, caminho, versao, compativel, motivo_incompatibilidade)
+    """
+    candidates = _list_ffmpeg_candidates()
+    first_incompat: Optional[tuple[str, str, str]] = None
+
+    for cand in candidates:
+        runnable, compat, ver, reason = _inspect_ffmpeg_binary(cand)
+        if not runnable:
+            continue
+        if compat:
+            _prepend_to_path(os.path.dirname(cand))
+            if first_incompat is not None:
+                log_info(
+                    f"[Diagnostics] FFmpeg incompatível ignorado ({first_incompat[0]}: {first_incompat[2]}) "
+                    f"-> selecionado build compatível: {cand}"
+                )
+            return True, cand, ver, True, ""
+        if first_incompat is None:
+            first_incompat = (cand, ver, reason)
+
+    if first_incompat is not None:
+        cand, ver, reason = first_incompat
+        log_warning(f"[Diagnostics] Único FFmpeg encontrado é incompatível ({cand}): {reason}")
+        return True, cand, ver, False, reason
+
+    return False, None, None, False, "FFmpeg não encontrado"
+
+
+def find_ffmpeg() -> tuple[bool, Optional[str], Optional[str]]:
+    """Procura pelo FFmpeg priorizando builds compatíveis (GnuTLS/OpenSSL) no diretório local e PATH."""
+    ok, path, ver, _compat, _reason = find_ffmpeg_detailed()
+    return ok, path, ver
 
 def install_ffmpeg_auto(on_progress: Optional[Callable[[float, str], None]] = None) -> tuple[bool, str]:
     """
-    Baixa e instala automaticamente uma versão estática do FFmpeg sem necessidade de intervenção do usuário.
-    Extrai apenas ffmpeg e ffprobe na pasta do usuário ~/.nexusfetch/bin/ e configura o PATH.
+    Baixa e instala automaticamente uma versão estática estável (GnuTLS no Windows) do FFmpeg
+    na pasta do usuário ~/.nexusfetch/bin/ e configura o PATH com prioridade máxima.
     """
-    target_bin = os.path.join(os.path.expanduser("~"), ".nexusfetch", "bin")
-    os.makedirs(target_bin, exist_ok=True)
+    with _FFMPEG_INSTALL_LOCK:
+        target_bin = os.path.join(os.path.expanduser("~"), ".nexusfetch", "bin")
+        os.makedirs(target_bin, exist_ok=True)
 
-    is_win = (os.name == "nt")
+        is_win = (os.name == "nt")
 
-    if is_win:
-        download_urls = [
-            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
-            "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-        ]
-    else:
-        download_urls = [
-            "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
-        ]
+        if is_win:
+            download_urls = [
+                "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+                "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.zip",
+            ]
+        else:
+            download_urls = [
+                "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
+            ]
 
-    temp_archive = os.path.join(tempfile.gettempdir(), "nexus_ffmpeg_download.tmp")
+        temp_archive = os.path.join(tempfile.gettempdir(), "nexus_ffmpeg_download.tmp")
+        temp_files: List[str] = []
 
-    last_error = ""
-    for url in download_urls:
-        try:
-            if on_progress:
-                on_progress(2.0, "Conectando ao servidor oficial do FFmpeg...")
-
-            req = urllib.request.Request(
-                url,
-                headers={"User-Agent": "Mozilla/5.0 (NexusFetch Automator)"}
-            )
-
-            with urllib.request.urlopen(req, timeout=30, context=_get_ssl_context()) as resp:
-                total_bytes = int(resp.getheader("Content-Length", 0))
-                downloaded = 0
-                start_time = time.time()
-                last_update = 0.0
-
-                with open(temp_archive, "wb") as f_out:
-                    chunk_size = 1024 * 512  # 512 KB
-                    while True:
-                        chunk = resp.read(chunk_size)
-                        if not chunk:
-                            break
-                        f_out.write(chunk)
-                        downloaded += len(chunk)
-
-                        now = time.time()
-                        if on_progress and (now - last_update > 0.15 or downloaded == total_bytes):
-                            last_update = now
-                            elapsed = max(0.01, now - start_time)
-                            speed_mb = (downloaded / (1024 * 1024)) / elapsed
-                            pct = (downloaded / total_bytes * 85.0) if total_bytes > 0 else 50.0
-                            dl_mb = downloaded / (1024 * 1024)
-                            tot_mb = total_bytes / (1024 * 1024) if total_bytes > 0 else 0
-                            msg = f"Baixando FFmpeg... {dl_mb:.1f} MB / {tot_mb:.1f} MB ({speed_mb:.1f} MB/s)"
-                            on_progress(pct, msg)
-
-            if on_progress:
-                on_progress(90.0, "Extraindo binários do FFmpeg...")
-
-            # Extração dos binários
-            if is_win:
-                with zipfile.ZipFile(temp_archive, "r") as zf:
-                    for member in zf.namelist():
-                        bname = os.path.basename(member).lower()
-                        if bname in ("ffmpeg.exe", "ffprobe.exe"):
-                            out_path = os.path.join(target_bin, os.path.basename(member))
-                            with zf.open(member) as src, open(out_path, "wb") as dst:
-                                shutil.copyfileobj(src, dst)
-            else:
-                with tarfile.open(temp_archive, "r:*") as tf:
-                    for member in tf.getmembers():
-                        bname = os.path.basename(member.name)
-                        if bname in ("ffmpeg", "ffprobe"):
-                            f = tf.extractfile(member)
-                            if f:
-                                out_path = os.path.join(target_bin, bname)
-                                with open(out_path, "wb") as dst:
-                                    shutil.copyfileobj(f, dst)
-                                os.chmod(out_path, 0o755)
-
-            # Limpa o arquivo temporário baixado
-            if os.path.exists(temp_archive):
-                try:
-                    os.remove(temp_archive)
-                except Exception:
-                    pass
-
-            # Adiciona ao PATH e verifica
-            if target_bin not in os.environ.get("PATH", ""):
-                os.environ["PATH"] = target_bin + os.pathsep + os.environ.get("PATH", "")
-
-            ok, path, ver = find_ffmpeg()
-            if ok:
+        last_error = ""
+        for url in download_urls:
+            temp_files = [temp_archive]
+            try:
                 if on_progress:
-                    on_progress(100.0, "FFmpeg instalado e configurado com sucesso!")
-                log_info(f"FFmpeg instalado com sucesso automaticamente em: {path}")
-                return True, f"FFmpeg instalado com sucesso em {path}!"
-            else:
-                last_error = "Arquivos extraídos, mas não foi possível validar execução do binário."
+                    on_progress(2.0, "Conectando ao servidor oficial do FFmpeg...")
 
-        except Exception as e:
-            last_error = str(e)
-            log_error(f"Falha ao baixar/instalar FFmpeg a partir de {url}: {e}")
-            if os.path.exists(temp_archive):
-                try:
-                    os.remove(temp_archive)
-                except Exception:
-                    pass
+                req = urllib.request.Request(
+                    url,
+                    headers={"User-Agent": "Mozilla/5.0 (NexusFetch Automator)"}
+                )
 
-    return False, f"Falha na instalação automática do FFmpeg: {last_error}"
+                with urllib.request.urlopen(req, timeout=30, context=_get_ssl_context()) as resp:
+                    total_bytes = int(resp.getheader("Content-Length", 0))
+                    downloaded = 0
+                    start_time = time.time()
+                    last_update = 0.0
+
+                    with open(temp_archive, "wb") as f_out:
+                        chunk_size = 1024 * 512  # 512 KB
+                        while True:
+                            chunk = resp.read(chunk_size)
+                            if not chunk:
+                                break
+                            f_out.write(chunk)
+                            downloaded += len(chunk)
+
+                            now = time.time()
+                            if on_progress and (now - last_update > 0.15 or downloaded == total_bytes):
+                                last_update = now
+                                elapsed = max(0.01, now - start_time)
+                                speed_mb = (downloaded / (1024 * 1024)) / elapsed
+                                pct = (downloaded / total_bytes * 85.0) if total_bytes > 0 else 50.0
+                                dl_mb = downloaded / (1024 * 1024)
+                                tot_mb = total_bytes / (1024 * 1024) if total_bytes > 0 else 0
+                                msg = f"Baixando FFmpeg... {dl_mb:.1f} MB / {tot_mb:.1f} MB ({speed_mb:.1f} MB/s)"
+                                on_progress(pct, msg)
+
+                if on_progress:
+                    on_progress(90.0, "Extraindo binários do FFmpeg...")
+
+                # Extração atômica para .tmp_* antes de substituir
+                if is_win:
+                    with zipfile.ZipFile(temp_archive, "r") as zf:
+                        for member in zf.namelist():
+                            bname = os.path.basename(member).lower()
+                            if bname in ("ffmpeg.exe", "ffprobe.exe"):
+                                real_name = os.path.basename(member)
+                                tmp_out = os.path.join(target_bin, f".tmp_{real_name}")
+                                out_path = os.path.join(target_bin, real_name)
+                                temp_files.append(tmp_out)
+                                with zf.open(member) as src, open(tmp_out, "wb") as dst:
+                                    shutil.copyfileobj(src, dst)
+                                os.replace(tmp_out, out_path)
+                else:
+                    with tarfile.open(temp_archive, "r:*") as tf:
+                        for member in tf.getmembers():
+                            bname = os.path.basename(member.name)
+                            if bname in ("ffmpeg", "ffprobe"):
+                                f = tf.extractfile(member)
+                                if f:
+                                    tmp_out = os.path.join(target_bin, f".tmp_{bname}")
+                                    out_path = os.path.join(target_bin, bname)
+                                    temp_files.append(tmp_out)
+                                    with open(tmp_out, "wb") as dst:
+                                        shutil.copyfileobj(f, dst)
+                                    os.chmod(tmp_out, 0o755)
+                                    os.replace(tmp_out, out_path)
+
+                _prepend_to_path(target_bin)
+
+                ok, path, _ver, compat, reason = find_ffmpeg_detailed()
+                if ok and compat:
+                    if on_progress:
+                        on_progress(100.0, "FFmpeg instalado e configurado com sucesso!")
+                    log_info(f"FFmpeg compatível instalado com sucesso automaticamente em: {path}")
+                    return True, f"FFmpeg instalado com sucesso em {path}!"
+                elif ok and not compat:
+                    last_error = f"Build baixado não é compatível: {reason}"
+                else:
+                    last_error = "Arquivos extraídos, mas não foi possível validar execução do binário."
+
+            except Exception as e:
+                last_error = str(e)
+                log_error(f"Falha ao baixar/instalar FFmpeg a partir de {url}: {e}")
+            finally:
+                for p in temp_files:
+                    if os.path.exists(p):
+                        try:
+                            os.remove(p)
+                        except OSError:
+                            pass
+
+        return False, f"Falha na instalação automática do FFmpeg: {last_error}"
 
 
 def find_js_runtime() -> tuple[bool, Optional[str], Optional[str]]:

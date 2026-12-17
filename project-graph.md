@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > Mapa estrutural e semântico para Obsidian e Otimização de Tokens do Antigravity.
-> **Atualizado em**: 2026-12-17 16:48:28 | **Stack**: Python | **Arquivos Indexados**: 59
+> **Atualizado em**: 2026-12-17 17:30:18 | **Stack**: Python | **Arquivos Indexados**: 59
 > **Legenda de Certeza**: `-->` Confirmada | `-.->` Inferida | `⚠️` Dependência Dinâmica/Desconhecida (exige validação no código).
 
 ## 1. Índice Estrutural (Visão Rápida)
@@ -403,8 +403,11 @@ graph TD
 - **Testes associados**: [[tests/test_audio_cover.py]]
 
 ### [[src/utils/diagnostics.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
-- **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def _get_ssl_context()`, `class DiagnosticResult`, `def find_ffmpeg()`, `def install_ffmpeg_auto()`, `def find_js_runtime()`, `def install_deno_auto()`, `def check_internet()`, `def check_write_permission()`, `def run_startup_diagnostics()`
+- **Resumo (IA)**:
+  - Inspeciona todos os binários FFmpeg locais e do PATH via `find_ffmpeg_detailed()` e `is_ffmpeg_build_compatible()`, rejeitando builds Windows `--enable-schannel` (que travam em seek HTTP de MP4 fragmentado) e priorizando builds GnuTLS/OpenSSL (ex.: `gyan.dev`) no início do `PATH`.
+  - Instala automaticamente em `~/.nexusfetch/bin` via `install_ffmpeg_auto()` (gyan.dev GnuTLS no Windows) e `install_deno_auto()` usando `certifi` SSL em PCs limpos.
+  - Consumido na inicialização por [[src/ui/app.py]] (checa FFmpeg incompatível em background) e por [[src/core/converter.py]] / [[src/core/trimmer.py]] para localizar o binário seguro.
+- **Símbolos principais**: `def _get_ssl_context()`, `class DiagnosticResult`, `def _prepend_to_path()`, `def is_ffmpeg_build_compatible()`, `def _inspect_ffmpeg_binary()`, `def _list_ffmpeg_candidates()`, `def find_ffmpeg_detailed()`, `def find_ffmpeg()`, `def install_ffmpeg_auto()`, `def find_js_runtime()`, `def install_deno_auto()`, `def check_internet()`
 - **Dependências Confirmadas**: [[src/config.py]], [[src/utils/logger.py]] | *Externas*: `certifi`, `dataclasses`, `os`, `shutil`, `socket`, `ssl`, `subprocess`, `sys`, `tarfile`, `tempfile`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa (Confirmado) / Impacto**: [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/ui/app.py]], [[src/ui/components/diag_modal.py]], [[tests/test_diagnostics.py]] → *Impacto indireto*: [[main.py]], [[src/core/compressor.py]], [[src/core/trimmer.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/format_bar.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/preview.py]], [[src/ui/components/trimmer_view.py]], [[tests/test_audio_cover.py]]
@@ -474,7 +477,7 @@ graph TD
 
 ### [[tests/test_diagnostics.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def test_find_ffmpeg()`, `def test_check_write_permission()`, `def test_run_startup_diagnostics()`, `def test_find_js_runtime_detects_local_deno()`, `def test_install_deno_auto_extracts_and_verifies()`
+- **Símbolos principais**: `def test_find_ffmpeg()`, `def test_check_write_permission()`, `def test_run_startup_diagnostics()`, `def test_find_js_runtime_detects_local_deno()`, `def test_install_deno_auto_extracts_and_verifies()`, `def test_is_ffmpeg_build_compatible_rejects_schannel_on_windows()`, `def test_find_ffmpeg_detailed_skips_schannel_and_picks_gyan_on_path()`, `def test_find_ffmpeg_detailed_flags_incompatible_when_only_schannel_exists()`, `def test_install_ffmpeg_auto_installs_gyan_atomically()`
 - **Dependências Confirmadas**: [[src/utils/diagnostics.py]] | *Externas*: `io`, `os`, `tempfile`, `unittest`, `zipfile`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: reflection (`getattr`/`setattr`), chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta
