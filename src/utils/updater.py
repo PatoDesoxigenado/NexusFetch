@@ -1,6 +1,7 @@
 """Módulo de atualização automática do motor do YouTube (yt-dlp) e do próprio executável."""
 import os
 import sys
+import ssl
 import json
 import time
 import glob
@@ -18,6 +19,15 @@ USER_DATA_DIR = os.path.join(os.path.expanduser("~"), ".nexusfetch")
 PACKAGES_DIR = os.path.join(USER_DATA_DIR, "packages")
 UPDATE_DIR = os.path.join(USER_DATA_DIR, "update")
 GITHUB_REPO = "PatoDesoxigenado/NexusFetch"
+
+
+def _get_ssl_context() -> ssl.SSLContext:
+    """Retorna contexto SSL usando o pacote de CAs do certifi (evita CERTIFICATE_VERIFY_FAILED no Windows)."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
 
 def get_current_binary_name() -> str:
     """Retorna o nome do executável esperado de acordo com a plataforma."""
@@ -48,7 +58,7 @@ def check_and_update_ytdlp(on_status: Optional[Callable[[str], None]] = None) ->
             "https://pypi.org/pypi/yt-dlp/json",
             headers={"User-Agent": "NexusFetch-AutoUpdater"}
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=5, context=_get_ssl_context()) as resp:
             data = json.loads(resp.read().decode("utf-8"))
 
         latest_ver = data.get("info", {}).get("version")
@@ -78,7 +88,7 @@ def check_and_update_ytdlp(on_status: Optional[Callable[[str], None]] = None) ->
         temp_whl = os.path.join(tempfile.gettempdir(), f"ytdlp_update_{latest_ver}.whl")
 
         req_whl = urllib.request.Request(whl_url, headers={"User-Agent": "NexusFetch-AutoUpdater"})
-        with urllib.request.urlopen(req_whl, timeout=30) as whl_resp, open(temp_whl, "wb") as f_out:
+        with urllib.request.urlopen(req_whl, timeout=30, context=_get_ssl_context()) as whl_resp, open(temp_whl, "wb") as f_out:
             shutil.copyfileobj(whl_resp, f_out)
 
         if on_status:
@@ -130,7 +140,7 @@ def check_app_update() -> Optional[Dict]:
         api_url = f"https://api.github.com/repos/{GITHUB_REPO}/commits?path=dist/{bin_name}&page=1&per_page=1"
         
         req = urllib.request.Request(api_url, headers={"User-Agent": "NexusFetch-AutoUpdater"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=5, context=_get_ssl_context()) as resp:
             commits = json.loads(resp.read().decode("utf-8"))
 
         if not commits:
@@ -191,7 +201,7 @@ def download_app_update(update_info: Dict, on_progress: Optional[Callable[[float
         url = update_info.get("download_url")
         req = urllib.request.Request(url, headers={"User-Agent": "NexusFetch-AutoUpdater"})
 
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=120, context=_get_ssl_context()) as resp:
             total_bytes = int(resp.getheader("Content-Length", 0))
             downloaded = 0
 

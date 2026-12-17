@@ -17,6 +17,7 @@ from src.core.trimmer import (
     validate_trim_range,
     build_local_trim_command,
     build_remote_trim_command,
+    _build_remote_format_selector,
 )
 from src.ui.components.trimmer_view import TrimmerView
 from src.ui.components.navbar import NavBar
@@ -175,3 +176,17 @@ def test_ui_trimmer_view_and_navbar_menu(ctk_trim_root):
     assert view.entry_end.get() == "00:01:00"
     assert "4K (2160p)" in view.opt_quality.cget("values")
     assert not hasattr(view, "opt_mode")
+
+
+def test_remote_format_selector_prioritizes_https():
+    sel_audio = _build_remote_format_selector(audio_only=True, max_height=None)
+    assert sel_audio.startswith("bestaudio[protocol=https]")
+
+    sel_best = _build_remote_format_selector(audio_only=False, max_height=None)
+    assert sel_best.startswith("bestvideo[protocol=https]+bestaudio[protocol=https]")
+
+    sel_4k = _build_remote_format_selector(audio_only=False, max_height=2160)
+    assert sel_4k.startswith("bestvideo[protocol=https][height<=2160]+bestaudio[protocol=https]")
+
+    sel_1080 = _build_remote_format_selector(audio_only=False, max_height=1080)
+    assert sel_1080.startswith("bestvideo[protocol=https][vcodec^=avc1][height<=1080]+bestaudio[protocol=https]")

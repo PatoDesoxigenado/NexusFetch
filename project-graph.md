@@ -2,14 +2,14 @@
 
 > [!NOTE]
 > Mapa estrutural e semântico para Obsidian e Otimização de Tokens do Antigravity.
-> **Atualizado em**: 2026-11-28 14:33:55 | **Stack**: Python | **Arquivos Indexados**: 59
+> **Atualizado em**: 2026-12-17 13:43:17 | **Stack**: Python | **Arquivos Indexados**: 59
 > **Legenda de Certeza**: `-->` Confirmada | `-.->` Inferida | `⚠️` Dependência Dinâmica/Desconhecida (exige validação no código).
 
 ## 1. Índice Estrutural (Visão Rápida)
 
 - **Pontos de Entrada**: [[build.bat]], [[build_exe.py]], [[build_linux.py]], [[build_linux.sh]], [[build_linux_via_wsl.bat]], [[gpg_pass.bat]], [[main.py]], [[src/__init__.py]], [[src/core/__init__.py]], [[src/ui/__init__.py]], [[src/ui/components/__init__.py]], [[src/utils/__init__.py]]
 - **⚠️ Zona Cega / Conexões Dinâmicas (23)**: [[build_exe.py]], [[build_linux.py]], [[src/core/compressor.py]], [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/core/trimmer.py]], [[src/ui/app.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/progress.py]], [[src/ui/components/trimmer_view.py]], [[src/utils/audio_cover.py]], [[src/utils/diagnostics.py]]
-- **Dependências Externas**: `PIL`, `PyInstaller`, `ctypes`, `curl_cffi`, `customtkinter`, `dataclasses`, `datetime`, `enum`, `glob`, `html`, `importlib`, `io`, `json`, `logging`, `math`, `os`, `pathlib`, `pytest`, `queue`, `re`, `shutil`, `socket`, `src`, `ssl`, `subprocess`
+- **Dependências Externas**: `PIL`, `PyInstaller`, `certifi`, `ctypes`, `curl_cffi`, `customtkinter`, `dataclasses`, `datetime`, `enum`, `glob`, `html`, `importlib`, `io`, `json`, `logging`, `math`, `os`, `pathlib`, `pytest`, `queue`, `re`, `shutil`, `socket`, `src`, `ssl`
 
 ## 2. Grafo de Relacionamentos (Mermaid.js)
 
@@ -283,7 +283,7 @@ graph TD
 
 ### [[src/core/trimmer.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `class TrimSourceInfo`, `def parse_timestamp()`, `def format_timestamp_hms()`, `def format_timestamp_slug()`, `def validate_trim_range()`, `def _pick_hardware_or_cpu_video_args()`, `def _format_ffmpeg_headers()`, `def _resolve_remote_streams()`, `def analyze_trim_source()`, `def build_local_trim_command()`, `def build_remote_trim_command()`, `class MediaTrimmer`
+- **Símbolos principais**: `class TrimSourceInfo`, `def parse_timestamp()`, `def format_timestamp_hms()`, `def format_timestamp_slug()`, `def validate_trim_range()`, `def _pick_hardware_or_cpu_video_args()`, `def _format_ffmpeg_headers()`, `def _build_remote_format_selector()`, `class _YtdlpTrimmerLogger`, `def _resolve_remote_streams()`, `def analyze_trim_source()`, `def build_local_trim_command()`
 - **Dependências Confirmadas**: [[src/core/converter.py]], [[src/utils/helpers.py]], [[src/utils/logger.py]], [[src/utils/validators.py]] | *Externas*: `dataclasses`, `os`, `re`, `subprocess`, `sys`, `threading`, `time`, `typing`, `yt_dlp`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa (Confirmado) / Impacto**: [[src/ui/components/trimmer_view.py]], [[tests/test_trimmer.py]] → *Impacto indireto*: [[main.py]], [[src/ui/app.py]]
@@ -435,8 +435,8 @@ graph TD
 
 ### [[src/utils/updater.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def get_current_binary_name()`, `def get_installed_ytdlp_version()`, `def check_and_update_ytdlp()`, `def check_app_update()`, `def download_app_update()`, `def is_update_ready()`, `def _is_valid_binary_header()`, `def _build_clean_subprocess_env()`, `def install_app_update_in_place()`, `def _build_windows_progress_popup_script()`, `def _build_linux_progress_popup_script()`, `def spawn_update_progress_popup()`
-- **Dependências Confirmadas**: [[src/utils/logger.py]] | *Externas*: `datetime`, `glob`, `importlib`, `json`, `logging`, `os`, `shutil`, `subprocess`, `sys`, `tempfile`
+- **Símbolos principais**: `def _get_ssl_context()`, `def get_current_binary_name()`, `def get_installed_ytdlp_version()`, `def check_and_update_ytdlp()`, `def check_app_update()`, `def download_app_update()`, `def is_update_ready()`, `def _is_valid_binary_header()`, `def _build_clean_subprocess_env()`, `def install_app_update_in_place()`, `def _build_windows_progress_popup_script()`, `def _build_linux_progress_popup_script()`
+- **Dependências Confirmadas**: [[src/utils/logger.py]] | *Externas*: `certifi`, `datetime`, `glob`, `importlib`, `json`, `logging`, `os`, `shutil`, `ssl`, `subprocess`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: import dinâmico (`importlib`/`__import__`), reflection (`getattr`/`setattr`), chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa (Confirmado) / Impacto**: [[main.py]], [[src/ui/app.py]], [[tests/test_updater.py]]
 - **Testes associados**: [[tests/test_updater.py]]
@@ -489,7 +489,7 @@ graph TD
 
 ### [[tests/test_trimmer.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def test_parse_and_format_timestamps()`, `def test_validate_trim_range()`, `def test_remote_command_uses_input_seeking_before_i()`, `def test_local_trim_real_ffmpeg()`, `def ctk_trim_root()`, `def test_ui_trimmer_view_and_navbar_menu()`
+- **Símbolos principais**: `def test_parse_and_format_timestamps()`, `def test_validate_trim_range()`, `def test_remote_command_uses_input_seeking_before_i()`, `def test_local_trim_real_ffmpeg()`, `def ctk_trim_root()`, `def test_ui_trimmer_view_and_navbar_menu()`, `def test_remote_format_selector_prioritizes_https()`
 - **Dependências Confirmadas**: [[src/config.py]], [[src/core/converter.py]], [[src/core/trimmer.py]], [[src/ui/components/navbar.py]], [[src/ui/components/trimmer_view.py]] | *Externas*: `customtkinter`, `os`, `pytest`, `subprocess`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta
@@ -503,7 +503,7 @@ graph TD
 ### [[tests/test_updater.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
 - **Símbolos principais**: `def test_get_current_binary_name()`, `def test_get_installed_ytdlp_version()`, `def test_check_and_update_ytdlp_already_latest()`, `def test_check_app_update_no_commits()`, `def test_is_update_ready_false_when_empty()`, `def test_apply_pending_update_noop_on_updated_flag()`, `def test_build_clean_subprocess_env_strips_pyinstaller_vars()`, `def test_is_valid_binary_header()`, `def test_install_app_update_in_place_keeps_old_and_confirms()`, `def test_install_app_update_in_place_rollback_on_move_failure()`, `def test_apply_app_update_rejects_corrupt_ready_file()`, `def test_apply_app_update_swaps_in_place_and_spawns_new_binary_directly()`
-- **Dependências Confirmadas**: [[src/utils/updater.py]] | *Externas*: `json`, `os`, `pytest`, `shutil`, `subprocess`, `sys`, `time`, `unittest`
+- **Dependências Confirmadas**: [[src/utils/updater.py]] | *Externas*: `json`, `os`, `pytest`, `shutil`, `ssl`, `subprocess`, `sys`, `time`, `unittest`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta
 

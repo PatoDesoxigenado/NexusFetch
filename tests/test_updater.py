@@ -22,6 +22,7 @@ from src.utils.updater import (
     _cleanup_update_artifacts,
     _build_clean_subprocess_env,
     _is_valid_binary_header,
+    _get_ssl_context,
 )
 
 def test_get_current_binary_name():
@@ -290,3 +291,9 @@ def test_live_running_exe_in_place_update_and_cleanup(tmp_path):
     finally:
         if old_proc.poll() is None:
             old_proc.kill()
+
+
+def test_get_ssl_context_returns_ssl_context():
+    import ssl
+    ctx = _get_ssl_context()
+    assert isinstance(ctx, ssl.SSLContext)

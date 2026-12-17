@@ -152,6 +152,53 @@ def _format_ffmpeg_headers(headers: Optional[Dict[str, str]]) -> Optional[str]:
     return "\r\n".join(lines) + "\r\n"
 
 
+def _build_remote_format_selector(audio_only: bool = False, max_height: Optional[int] = None) -> str:
+    """
+    Constrói seletor de formato do yt-dlp priorizando sempre `protocol=https` (streams HTTP diretos
+    com suporte a Range Requests), evitando manifestos HLS/m3u8 que falham em cortes longos.
+    """
+    if audio_only:
+        return "bestaudio[protocol=https][ext=m4a]/bestaudio[protocol=https]/bestaudio[ext=m4a]/bestaudio/best"
+    if max_height is None:
+        return (
+            "bestvideo[protocol=https]+bestaudio[protocol=https][ext=m4a]/"
+            "bestvideo[protocol=https]+bestaudio[protocol=https]/"
+            "bestvideo+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+        )
+    if max_height > 1080:
+        return (
+            f"bestvideo[protocol=https][height<={max_height}]+bestaudio[protocol=https][ext=m4a]/"
+            f"bestvideo[protocol=https][height<={max_height}]+bestaudio[protocol=https]/"
+            f"bestvideo[height<={max_height}]+bestaudio[ext=m4a]/"
+            f"bestvideo[height<={max_height}]+bestaudio/"
+            f"best[height<={max_height}]/best"
+        )
+    return (
+        f"bestvideo[protocol=https][vcodec^=avc1][height<={max_height}]+bestaudio[protocol=https][ext=m4a]/"
+        f"bestvideo[protocol=https][ext=mp4][height<={max_height}]+bestaudio[protocol=https][ext=m4a]/"
+        f"bestvideo[protocol=https][height<={max_height}]+bestaudio[protocol=https]/"
+        f"bestvideo[vcodec^=avc1][height<={max_height}]+bestaudio[ext=m4a]/"
+        f"bestvideo[ext=mp4][height<={max_height}]+bestaudio[ext=m4a]/"
+        f"bestvideo[height<={max_height}]+bestaudio/"
+        f"best[height<={max_height}]/best"
+    )
+
+
+class _YtdlpTrimmerLogger:
+    """Encaminha avisos e erros do yt-dlp durante o recorte para o arquivo nexus_debug.log."""
+
+    def debug(self, msg: str):
+        pass
+
+    def warning(self, msg: str):
+        if msg:
+            log_warning(f"[Trimmer][yt-dlp] {msg}")
+
+    def error(self, msg: str):
+        if msg:
+            log_error(f"[Trimmer][yt-dlp] {msg}")
+
+
 def _resolve_remote_streams(
     url: str,
     audio_only: bool = False,
@@ -159,30 +206,12 @@ def _resolve_remote_streams(
 ) -> Tuple[Optional[str], Optional[str], Optional[Dict[str, str]], Dict]:
     """
     Usa yt-dlp (sem baixar nada!) para resolver as URLs diretas de stream de vídeo e áudio.
-    Prioriza streams compatíveis com MP4 (H.264/AAC) para permitir stream copy (-c copy) instantâneo.
+    Prioriza streams HTTPS diretos para permitir seek remoto instantâneo.
     Retorna: (video_url, audio_url, http_headers, raw_info)
     """
     import yt_dlp
 
-    if audio_only:
-        fmt = "bestaudio[ext=m4a]/bestaudio/best"
-    elif max_height is None:
-        # Melhor Disponível real (permite 4K/2K VP9/AV1 sem travar em 1080p H.264)
-        fmt = "bestvideo+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
-    elif max_height > 1080:
-        # 2K / 4K no YouTube usam VP9/AV1, não restringir a avc1
-        fmt = (
-            f"bestvideo[height<={max_height}]+bestaudio[ext=m4a]/"
-            f"bestvideo[height<={max_height}]+bestaudio/"
-            f"best[height<={max_height}]/best"
-        )
-    else:
-        fmt = (
-            f"bestvideo[vcodec^=avc1][height<={max_height}]+bestaudio[ext=m4a]/"
-            f"bestvideo[ext=mp4][height<={max_height}]+bestaudio[ext=m4a]/"
-            f"bestvideo[height<={max_height}]+bestaudio/"
-            f"best[height<={max_height}]/best"
-        )
+    fmt = _build_remote_format_selector(audio_only=audio_only, max_height=max_height)
 
     ydl_opts = {
         "quiet": True,
@@ -483,39 +512,32 @@ class MediaTrimmer:
         """
         Recorta links remotos (YouTube/X/Instagram) via yt-dlp `download_ranges`,
         baixando EXCLUSIVAMENTE o trecho [start_sec, end_sec] com suporte total a 4K/2K (AV1/VP9)
-        e sem bloqueios HTTP 403.
+        priorizando streams HTTPS diretos.
         """
         import yt_dlp
 
-        if audio_only:
-            fmt = "bestaudio[ext=m4a]/bestaudio/best"
-        elif max_height is None:
-            fmt = "bestvideo+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
-        elif max_height > 1080:
-            fmt = (
-                f"bestvideo[height<={max_height}]+bestaudio[ext=m4a]/"
-                f"bestvideo[height<={max_height}]+bestaudio/"
-                f"best[height<={max_height}]/best"
-            )
-        else:
-            fmt = (
-                f"bestvideo[vcodec^=avc1][height<={max_height}]+bestaudio[ext=m4a]/"
-                f"bestvideo[ext=mp4][height<={max_height}]+bestaudio[ext=m4a]/"
-                f"bestvideo[height<={max_height}]+bestaudio/"
-                f"best[height<={max_height}]/best"
-            )
+        fmt = _build_remote_format_selector(audio_only=audio_only, max_height=max_height)
+        log_info(
+            f"[Trimmer] Iniciando recorte remoto ({format_timestamp_hms(start_sec)} -> "
+            f"{format_timestamp_hms(end_sec)}, max_height={max_height}, audio_only={audio_only}): {url}"
+        )
 
         base_no_ext = os.path.splitext(output_path)[0]
         target_ext = ".mp3" if audio_only else ".mp4"
         expected_out = base_no_ext + target_ext
         outtmpl = base_no_ext + ".%(ext)s"
+        parent_dir = os.path.dirname(output_path)
+        prefix = os.path.basename(base_no_ext)
 
         class _CancelTrimError(Exception):
             pass
 
+        last_hook_ts = [time.monotonic()]
+
         def progress_hook(d: Dict):
             if self._cancel_event.is_set():
                 raise _CancelTrimError("Recorte cancelado pelo usuário.")
+            last_hook_ts[0] = time.monotonic()
             status = d.get("status")
             if status == "downloading" and on_progress:
                 total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
@@ -532,7 +554,7 @@ class MediaTrimmer:
 
         ydl_opts: Dict = {
             "quiet": True,
-            "no_warnings": True,
+            "no_warnings": False,
             "noplaylist": True,
             "format": fmt,
             "outtmpl": outtmpl,
@@ -540,6 +562,7 @@ class MediaTrimmer:
             "download_ranges": yt_dlp.utils.download_range_func(None, [(start_sec, end_sec)]),
             "force_keyframes_at_cuts": False,
             "progress_hooks": [progress_hook],
+            "logger": _YtdlpTrimmerLogger(),
             "socket_timeout": 20,
         }
 
@@ -557,20 +580,55 @@ class MediaTrimmer:
         if on_progress:
             on_progress(0.06, "Conectando e recortando apenas o trecho...")
 
+        stop_watch = threading.Event()
+        watch_start = time.monotonic()
+
+        def _watch_progress():
+            while not stop_watch.wait(0.6):
+                if self._cancel_event.is_set():
+                    return
+                if not on_progress:
+                    continue
+                if time.monotonic() - last_hook_ts[0] < 1.2:
+                    continue
+
+                bytes_on_disk = 0
+                try:
+                    for fname in os.listdir(parent_dir):
+                        if fname.startswith(prefix):
+                            full = os.path.join(parent_dir, fname)
+                            if os.path.isfile(full):
+                                bytes_on_disk += os.path.getsize(full)
+                except OSError:
+                    pass
+
+                elapsed = time.monotonic() - watch_start
+                # Progresso suave assintótico (0.12 -> 0.88) enquanto FFmpegFD trabalha sem emitir hooks
+                pct = min(0.88, 0.12 + 0.76 * (1.0 - 1.0 / (1.0 + elapsed / 12.0)))
+                if bytes_on_disk > 0:
+                    on_progress(pct, f"Baixando trecho... {bytes_on_disk / 1048576:.1f} MB ({int(elapsed)}s)")
+                else:
+                    on_progress(pct, f"Conectando e posicionando no trecho... ({int(elapsed)}s)")
+
+        watch_thread = threading.Thread(target=_watch_progress, daemon=True)
+        watch_thread.start()
+
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 ydl.download([url])
         except _CancelTrimError:
             return False, "Recorte cancelado pelo usuário.", None
         except Exception as e:
+            log_error(f"[Trimmer] Falha em _trim_remote_via_ytdlp: {e}")
             return False, str(e), None
+        finally:
+            stop_watch.set()
+            watch_thread.join(timeout=1.0)
 
         if os.path.exists(expected_out) and os.path.getsize(expected_out) > 0:
             return True, "", expected_out
 
         # Procura arquivo gerado com mesmo prefixo caso o container final difira
-        parent_dir = os.path.dirname(output_path)
-        prefix = os.path.basename(base_no_ext)
         for fname in os.listdir(parent_dir):
             if fname.startswith(prefix) and not fname.endswith(".part"):
                 full = os.path.join(parent_dir, fname)
@@ -658,6 +716,17 @@ class MediaTrimmer:
                         audio_only=audio_only,
                         max_height=max_height,
                     )
+                    is_hls_remote = any(
+                        u and (".m3u8" in u or "manifest.googlevideo.com" in u)
+                        for u in (video_url, audio_url)
+                    )
+                    if is_hls_remote and start_sec > 60:
+                        log_warning("[Trimmer] Fallback abortado: stream HLS (.m3u8) em ponto distante travaria o FFmpeg.")
+                        return False, "Stream HLS não suportado para salto rápido distante. Tente escolher uma qualidade como 1080p ou 720p.", None
+
+                    if on_progress:
+                        on_progress(0.12, "Tentando método alternativo de recorte...")
+
                     cmd, engine_label = build_remote_trim_command(
                         ffmpeg_exe=ffmpeg_exe,
                         video_url=video_url,
