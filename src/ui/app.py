@@ -264,7 +264,11 @@ class NexusFetchApp(ctk.CTk):
     def _perform_startup_check(self):
         """Executa a checagem das bibliotecas e ambiente ao abrir o app."""
         self.diag_result = run_startup_diagnostics()
-        if not self.diag_result.ffmpeg_available or not self.diag_result.write_permission:
+        if (
+            not self.diag_result.ffmpeg_available
+            or not self.diag_result.ffmpeg_compatible
+            or not self.diag_result.write_permission
+        ):
             DiagnosticModal(self, self.diag_result)
 
     def _start_background_update_checks(self):
@@ -273,12 +277,7 @@ class NexusFetchApp(ctk.CTk):
         def ytdlp_worker():
             try:
                 from src.utils.updater import check_and_update_ytdlp
-                from src.utils.diagnostics import (
-                    find_js_runtime,
-                    install_deno_auto,
-                    find_ffmpeg_detailed,
-                    install_ffmpeg_auto,
-                )
+                from src.utils.diagnostics import find_js_runtime, install_deno_auto
                 def on_status(msg):
                     self.run_on_ui(self.url_bar.set_system_busy, True, msg)
 
@@ -292,20 +291,8 @@ class NexusFetchApp(ctk.CTk):
                         on_progress=lambda _pct, msg: on_status(msg)
                     )
 
-                ffmpeg_upgraded = False
-                ffmpeg_msg = ""
-                ff_ok, ff_path, _ff_ver, ff_compat, ff_reason = find_ffmpeg_detailed()
-                if ff_ok and not ff_compat:
-                    log_info(
-                        f"FFmpeg incompatível detectado ({ff_path}: {ff_reason}). "
-                        f"Instalando versão estável (GnuTLS) em ~/.nexusfetch/bin..."
-                    )
-                    ffmpeg_upgraded, ffmpeg_msg = install_ffmpeg_auto(
-                        on_progress=lambda _pct, msg: on_status(msg)
-                    )
-
-                if updated or deno_installed or ffmpeg_upgraded:
-                    final_msg = message if updated else (deno_msg if deno_installed else ffmpeg_msg)
+                if updated or deno_installed:
+                    final_msg = message if updated else deno_msg
                     def notify_done():
                         self.url_bar.set_system_busy(False)
                         self.url_bar.show_info(final_msg)

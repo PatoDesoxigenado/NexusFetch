@@ -1,5 +1,6 @@
 """Diagnóstico de inicialização e verificação de ambiente do sistema."""
 import os
+import re
 import sys
 import ssl
 import time
@@ -36,10 +37,17 @@ class DiagnosticResult:
     write_permission: bool
     missing_critical: List[str]
     warnings: List[str]
+    ffmpeg_compatible: bool = True
+    ffmpeg_incompat_reason: str = ""
 
     @property
     def is_all_ok(self) -> bool:
-        return self.ffmpeg_available and self.internet_available and self.write_permission
+        return (
+            self.ffmpeg_available
+            and self.ffmpeg_compatible
+            and self.internet_available
+            and self.write_permission
+        )
 
 def _prepend_to_path(directory: str) -> None:
     """Move ou adiciona `directory` ao início de PATH para garantir prioridade em subprocessos e yt-dlp."""
@@ -53,17 +61,35 @@ def _prepend_to_path(directory: str) -> None:
 
 def is_ffmpeg_build_compatible(version_output: str, platform_name: Optional[str] = None) -> tuple[bool, str]:
     """
-    Valida se o build do FFmpeg é compatível com seek HTTP/HTTPS remoto no Windows.
-    Builds com `--enable-schannel` (sem GnuTLS/OpenSSL) travam em seek de MP4 fragmentado no Windows.
+    Valida se o build do FFmpeg é compatível com seek HTTP/HTTPS remoto.
+    Rejeita builds Windows Schannel (sem GnuTLS/OpenSSL) e builds da linha FFmpeg 8.1 / libavformat 62.10+
+    que travam indefinidamente em seek HTTP de MP4 fragmentado.
     """
     plat = platform_name if platform_name is not None else os.name
+    lower_out = (version_output or "").lower()
+
     if plat == "nt":
-        lower_out = (version_output or "").lower()
         if "--enable-schannel" in lower_out and "--enable-gnutls" not in lower_out and "--enable-openssl" not in lower_out:
             return (
                 False,
                 "Build do FFmpeg usa Schannel TLS (trava em seek HTTPS remoto no Windows; necessário GnuTLS/OpenSSL como gyan.dev).",
             )
+
+    if re.search(r"\bffmpeg\s+version\s+8\.1(?:\b|[.\-])", lower_out):
+        return (
+            False,
+            "FFmpeg 8.1 possui regressão conhecida de travamento em seek HTTPS remoto (instale versão estável 9.1+).",
+        )
+
+    m_lavf = re.search(r"\blibavformat\s+(\d+)\.\s*(\d+)", lower_out)
+    if m_lavf:
+        major, minor = int(m_lavf.group(1)), int(m_lavf.group(2))
+        if major == 62 and minor >= 10:
+            return (
+                False,
+                f"FFmpeg (libavformat {major}.{minor}) possui regressão conhecida de travamento em seek HTTPS remoto (instale versão estável 9.1+).",
+            )
+
     return True, ""
 
 
@@ -177,6 +203,13 @@ def install_ffmpeg_auto(on_progress: Optional[Callable[[float, str], None]] = No
         os.makedirs(target_bin, exist_ok=True)
 
         is_win = (os.name == "nt")
+        exe_name = "ffmpeg.exe" if is_win else "ffmpeg"
+        local_ff = os.path.join(target_bin, exe_name)
+        if os.path.isfile(local_ff):
+            runnable, compat, _ver, _reason = _inspect_ffmpeg_binary(local_ff)
+            if runnable and compat:
+                _prepend_to_path(target_bin)
+                return True, f"FFmpeg estável já instalado em {local_ff}!"
 
         if is_win:
             download_urls = [
@@ -262,13 +295,17 @@ def install_ffmpeg_auto(on_progress: Optional[Callable[[float, str], None]] = No
 
                 _prepend_to_path(target_bin)
 
-                ok, path, _ver, compat, reason = find_ffmpeg_detailed()
-                if ok and compat:
+                runnable, compat, _ver, reason = (
+                    _inspect_ffmpeg_binary(local_ff)
+                    if os.path.isfile(local_ff)
+                    else (False, False, "", "Binário extraído não encontrado.")
+                )
+                if runnable and compat:
                     if on_progress:
                         on_progress(100.0, "FFmpeg instalado e configurado com sucesso!")
-                    log_info(f"FFmpeg compatível instalado com sucesso automaticamente em: {path}")
-                    return True, f"FFmpeg instalado com sucesso em {path}!"
-                elif ok and not compat:
+                    log_info(f"FFmpeg compatível instalado com sucesso automaticamente em: {local_ff}")
+                    return True, f"FFmpeg instalado com sucesso em {local_ff}!"
+                elif runnable and not compat:
                     last_error = f"Build baixado não é compatível: {reason}"
                 else:
                     last_error = "Arquivos extraídos, mas não foi possível validar execução do binário."
@@ -450,7 +487,7 @@ def run_startup_diagnostics(download_dir: Optional[str] = None) -> DiagnosticRes
     from src.config import DEFAULT_DOWNLOAD_DIR
     target_dir = download_dir or DEFAULT_DOWNLOAD_DIR
 
-    ffmpeg_ok, ffmpeg_path, ffmpeg_ver = find_ffmpeg()
+    ffmpeg_ok, ffmpeg_path, ffmpeg_ver, ffmpeg_compat, ffmpeg_reason = find_ffmpeg_detailed()
     internet_ok = check_internet()
     write_ok = check_write_permission(target_dir)
 
@@ -459,6 +496,8 @@ def run_startup_diagnostics(download_dir: Optional[str] = None) -> DiagnosticRes
 
     if not ffmpeg_ok:
         missing_critical.append("FFmpeg não foi detectado no sistema (necessário para MP3 e mesclagem de vídeo em alta resolução).")
+    elif not ffmpeg_compat:
+        warnings.append(f"FFmpeg incompatível ({ffmpeg_path}): {ffmpeg_reason}")
     
     if not internet_ok:
         warnings.append("Sem conexão com a internet detectada no momento.")
@@ -473,5 +512,7 @@ def run_startup_diagnostics(download_dir: Optional[str] = None) -> DiagnosticRes
         internet_available=internet_ok,
         write_permission=write_ok,
         missing_critical=missing_critical,
-        warnings=warnings
+        warnings=warnings,
+        ffmpeg_compatible=ffmpeg_compat,
+        ffmpeg_incompat_reason=ffmpeg_reason,
     )

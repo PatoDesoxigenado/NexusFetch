@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > Mapa estrutural e semântico para Obsidian e Otimização de Tokens do Antigravity.
-> **Atualizado em**: 2026-12-17 17:30:18 | **Stack**: Python | **Arquivos Indexados**: 59
+> **Atualizado em**: 2026-12-17 17:56:40 | **Stack**: Python | **Arquivos Indexados**: 59
 > **Legenda de Certeza**: `-->` Confirmada | `-.->` Inferida | `⚠️` Dependência Dinâmica/Desconhecida (exige validação no código).
 
 ## 1. Índice Estrutural (Visão Rápida)
@@ -34,6 +34,7 @@ graph TD
     n_src_core_metadata_py["[[src/core/metadata.py]] ⚠️"] --> n_src_utils_logger_py["[[src/utils/logger.py]] ⚠️"]
     n_src_core_metadata_py["[[src/core/metadata.py]] ⚠️"] --> n_src_utils_validators_py["[[src/utils/validators.py]]"]
     n_src_core_trimmer_py["[[src/core/trimmer.py]] ⚠️"] --> n_src_core_converter_py["[[src/core/converter.py]] ⚠️"]
+    n_src_core_trimmer_py["[[src/core/trimmer.py]] ⚠️"] --> n_src_utils_diagnostics_py["[[src/utils/diagnostics.py]] ⚠️"]
     n_src_core_trimmer_py["[[src/core/trimmer.py]] ⚠️"] --> n_src_utils_helpers_py["[[src/utils/helpers.py]]"]
     n_src_core_trimmer_py["[[src/core/trimmer.py]] ⚠️"] --> n_src_utils_logger_py["[[src/utils/logger.py]] ⚠️"]
     n_src_core_trimmer_py["[[src/core/trimmer.py]] ⚠️"] --> n_src_utils_validators_py["[[src/utils/validators.py]]"]
@@ -111,6 +112,7 @@ graph TD
     n_tests_test_carousel_py["[[tests/test_carousel.py]]"] --> n_src_core_downloader_py["[[src/core/downloader.py]] ⚠️"]
     n_tests_test_carousel_py["[[tests/test_carousel.py]]"] --> n_src_core_metadata_py["[[src/core/metadata.py]] ⚠️"]
     n_tests_test_converter_py["[[tests/test_converter.py]] ⚠️"] --> n_src_core_converter_py["[[src/core/converter.py]] ⚠️"]
+    n_tests_test_diagnostics_py["[[tests/test_diagnostics.py]] ⚠️"] --> n_src_ui_components_diag_modal_py["[[src/ui/components/diag_modal.py]]"]
     n_tests_test_diagnostics_py["[[tests/test_diagnostics.py]] ⚠️"] --> n_src_utils_diagnostics_py["[[src/utils/diagnostics.py]] ⚠️"]
     n_tests_test_downloader_py["[[tests/test_downloader.py]]"] --> n_src_core_downloader_py["[[src/core/downloader.py]] ⚠️"]
     n_tests_test_downloader_py["[[tests/test_downloader.py]]"] --> n_src_core_metadata_py["[[src/core/metadata.py]] ⚠️"]
@@ -135,9 +137,6 @@ graph TD
     n_tests_test_validators_py["[[tests/test_validators.py]]"] --> n_src_utils_validators_py["[[src/utils/validators.py]]"]
     n__gitignore["[[.gitignore]]"] -.->|inferida| n_gpg_pass_bat["[[gpg_pass.bat]]"]
     n_README_md["[[README.md]]"] -.->|inferida| n_build_bat["[[build.bat]]"]
-    n_README_md["[[README.md]]"] -.->|inferida| n_build_linux_sh["[[build_linux.sh]]"]
-    n_build_linux_py["[[build_linux.py]] ⚠️"] -.->|inferida| n_build_linux_sh["[[build_linux.sh]]"]
-    class n_build_linux_py dynamic;
     class n_src_core_compressor_py dynamic;
     class n_src_core_converter_py dynamic;
     class n_src_core_downloader_py dynamic;
@@ -288,7 +287,7 @@ graph TD
   - Sincroniza o timestamp `available_at` retornado pelo yt-dlp 2026+ (`_wait_until_available` cancelável) antes de abrir o stream, evitando HTTP 403 em anúncios pre-roll (`tv_samsung`).
   - Recuperação de 403 em 2 estágios: (A) aguarda na mesma sessão preservando o token já maturado; (B) re-resolve com `player_client` alternativo (`visionos`, `web`). Consumido por [[src/ui/components/trimmer_view.py]] e usa [[src/utils/helpers.py]].
 - **Símbolos principais**: `class TrimSourceInfo`, `def parse_timestamp()`, `def format_timestamp_hms()`, `def format_timestamp_slug()`, `def validate_trim_range()`, `def _pick_hardware_or_cpu_video_args()`, `def _format_ffmpeg_headers()`, `def _build_remote_format_selector()`, `class _YtdlpTrimmerLogger`, `def _resolve_remote_streams()`, `def analyze_trim_source()`, `def build_local_trim_command()`
-- **Dependências Confirmadas**: [[src/core/converter.py]], [[src/utils/helpers.py]], [[src/utils/logger.py]], [[src/utils/validators.py]] | *Externas*: `dataclasses`, `math`, `os`, `re`, `subprocess`, `sys`, `threading`, `time`, `typing`, `yt_dlp`
+- **Dependências Confirmadas**: [[src/core/converter.py]], [[src/utils/diagnostics.py]], [[src/utils/helpers.py]], [[src/utils/logger.py]], [[src/utils/validators.py]] | *Externas*: `dataclasses`, `math`, `os`, `re`, `subprocess`, `sys`, `threading`, `time`, `typing`, `yt_dlp`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa (Confirmado) / Impacto**: [[src/ui/components/trimmer_view.py]], [[tests/test_trimmer.py]] → *Impacto indireto*: [[main.py]], [[src/ui/app.py]]
 - **Testes associados**: [[tests/test_trimmer.py]]
@@ -326,10 +325,13 @@ graph TD
 - **Quem usa (Confirmado) / Impacto**: [[src/ui/app.py]] → *Impacto indireto*: [[main.py]]
 
 ### [[src/ui/components/diag_modal.py]]
-- **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
+- **Resumo (IA)**:
+  - Modal inicial de diagnóstico exibido por [[src/ui/app.py]] quando FFmpeg está ausente, é incompatível (`ffmpeg_compatible=False`, ex.: 8.1/Schannel) ou sem permissão de escrita.
+  - Oferece botão 1-clique com barra de progresso para baixar e instalar isoladamente o FFmpeg estável (9.1+ GnuTLS) em `~/.nexusfetch/bin` via `install_ffmpeg_auto()` sem alterar o FFmpeg global do usuário.
 - **Símbolos principais**: `class DiagnosticModal`
 - **Dependências Confirmadas**: [[src/ui/theme.py]], [[src/utils/diagnostics.py]] | *Externas*: `customtkinter`, `threading`, `webbrowser`
-- **Quem usa (Confirmado) / Impacto**: [[src/ui/app.py]] → *Impacto indireto*: [[main.py]]
+- **Quem usa (Confirmado) / Impacto**: [[src/ui/app.py]], [[tests/test_diagnostics.py]] → *Impacto indireto*: [[main.py]]
+- **Testes associados**: [[tests/test_diagnostics.py]]
 
 ### [[src/ui/components/format_bar.py]]
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
@@ -383,7 +385,7 @@ graph TD
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
 - **Símbolos principais**: `def _resolve_fonts()`, `class Theme`
 - **Dependências Confirmadas**: Nenhuma interna | *Externas*: `sys`
-- **Quem usa (Confirmado) / Impacto**: [[src/ui/app.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/diag_modal.py]], [[src/ui/components/format_bar.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/navbar.py]], [[src/ui/components/preview.py]], [[src/ui/components/progress.py]], [[src/ui/components/trimmer_view.py]], [[src/ui/components/url_input.py]], [[tests/test_ui_theme_and_shortcuts.py]] → *Impacto indireto*: [[main.py]], [[tests/test_extra_features.py]], [[tests/test_trimmer.py]]
+- **Quem usa (Confirmado) / Impacto**: [[src/ui/app.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/diag_modal.py]], [[src/ui/components/format_bar.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/navbar.py]], [[src/ui/components/preview.py]], [[src/ui/components/progress.py]], [[src/ui/components/trimmer_view.py]], [[src/ui/components/url_input.py]], [[tests/test_ui_theme_and_shortcuts.py]] → *Impacto indireto*: [[main.py]], [[tests/test_diagnostics.py]], [[tests/test_extra_features.py]], [[tests/test_trimmer.py]]
 - **Testes associados**: [[tests/test_ui_theme_and_shortcuts.py]]
 
 ### [[src/utils/__init__.py]]
@@ -404,13 +406,13 @@ graph TD
 
 ### [[src/utils/diagnostics.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**:
-  - Inspeciona todos os binários FFmpeg locais e do PATH via `find_ffmpeg_detailed()` e `is_ffmpeg_build_compatible()`, rejeitando builds Windows `--enable-schannel` (que travam em seek HTTP de MP4 fragmentado) e priorizando builds GnuTLS/OpenSSL (ex.: `gyan.dev`) no início do `PATH`.
-  - Instala automaticamente em `~/.nexusfetch/bin` via `install_ffmpeg_auto()` (gyan.dev GnuTLS no Windows) e `install_deno_auto()` usando `certifi` SSL em PCs limpos.
-  - Consumido na inicialização por [[src/ui/app.py]] (checa FFmpeg incompatível em background) e por [[src/core/converter.py]] / [[src/core/trimmer.py]] para localizar o binário seguro.
+  - Inspeciona todos os binários FFmpeg locais e do PATH via `find_ffmpeg_detailed()` e `is_ffmpeg_build_compatible()`, rejeitando builds Windows `--enable-schannel` e a linha `FFmpeg 8.1` (`libavformat 62.10+`) que travam em seek HTTP de MP4 fragmentado, priorizando builds estáveis (`8.0` ou `9.1+` GnuTLS/OpenSSL) no início do `PATH`.
+  - Instala automaticamente de forma idempotente em `~/.nexusfetch/bin` via `install_ffmpeg_auto()` (gyan.dev GnuTLS 9.1+ no Windows) e `install_deno_auto()` usando `certifi` SSL em PCs limpos.
+  - Consumido na inicialização por [[src/ui/app.py]] + [[src/ui/components/diag_modal.py]] (avisa versão incompatível com botão 1-clique) e por [[src/core/trimmer.py]] (pre-flight guard) e [[src/core/converter.py]].
 - **Símbolos principais**: `def _get_ssl_context()`, `class DiagnosticResult`, `def _prepend_to_path()`, `def is_ffmpeg_build_compatible()`, `def _inspect_ffmpeg_binary()`, `def _list_ffmpeg_candidates()`, `def find_ffmpeg_detailed()`, `def find_ffmpeg()`, `def install_ffmpeg_auto()`, `def find_js_runtime()`, `def install_deno_auto()`, `def check_internet()`
-- **Dependências Confirmadas**: [[src/config.py]], [[src/utils/logger.py]] | *Externas*: `certifi`, `dataclasses`, `os`, `shutil`, `socket`, `ssl`, `subprocess`, `sys`, `tarfile`, `tempfile`
+- **Dependências Confirmadas**: [[src/config.py]], [[src/utils/logger.py]] | *Externas*: `certifi`, `dataclasses`, `os`, `re`, `shutil`, `socket`, `ssl`, `subprocess`, `sys`, `tarfile`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
-- **Quem usa (Confirmado) / Impacto**: [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/ui/app.py]], [[src/ui/components/diag_modal.py]], [[tests/test_diagnostics.py]] → *Impacto indireto*: [[main.py]], [[src/core/compressor.py]], [[src/core/trimmer.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/format_bar.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/preview.py]], [[src/ui/components/trimmer_view.py]], [[tests/test_audio_cover.py]]
+- **Quem usa (Confirmado) / Impacto**: [[src/core/converter.py]], [[src/core/downloader.py]], [[src/core/metadata.py]], [[src/core/trimmer.py]], [[src/ui/app.py]], [[src/ui/components/diag_modal.py]], [[tests/test_diagnostics.py]] → *Impacto indireto*: [[main.py]], [[src/core/compressor.py]], [[src/ui/components/compressor_view.py]], [[src/ui/components/converter_view.py]], [[src/ui/components/format_bar.py]], [[src/ui/components/multi_download_view.py]], [[src/ui/components/preview.py]], [[src/ui/components/trimmer_view.py]], [[tests/test_audio_cover.py]], [[tests/test_carousel.py]]
 - **Testes associados**: [[tests/test_diagnostics.py]]
 
 ### [[src/utils/helpers.py]]
@@ -477,8 +479,8 @@ graph TD
 
 ### [[tests/test_diagnostics.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def test_find_ffmpeg()`, `def test_check_write_permission()`, `def test_run_startup_diagnostics()`, `def test_find_js_runtime_detects_local_deno()`, `def test_install_deno_auto_extracts_and_verifies()`, `def test_is_ffmpeg_build_compatible_rejects_schannel_on_windows()`, `def test_find_ffmpeg_detailed_skips_schannel_and_picks_gyan_on_path()`, `def test_find_ffmpeg_detailed_flags_incompatible_when_only_schannel_exists()`, `def test_install_ffmpeg_auto_installs_gyan_atomically()`
-- **Dependências Confirmadas**: [[src/utils/diagnostics.py]] | *Externas*: `io`, `os`, `tempfile`, `unittest`, `zipfile`
+- **Símbolos principais**: `def test_find_ffmpeg()`, `def test_check_write_permission()`, `def test_run_startup_diagnostics()`, `def test_find_js_runtime_detects_local_deno()`, `def test_install_deno_auto_extracts_and_verifies()`, `def test_is_ffmpeg_build_compatible_rejects_schannel_on_windows()`, `def test_find_ffmpeg_detailed_skips_schannel_and_picks_gyan_on_path()`, `def test_find_ffmpeg_detailed_flags_incompatible_when_only_schannel_exists()`, `def test_install_ffmpeg_auto_installs_gyan_atomically()`, `def test_is_ffmpeg_build_compatible_rejects_ffmpeg_8_1_and_accepts_8_0_and_9_1()`, `def test_install_ffmpeg_auto_is_idempotent_when_local_compatible()`, `def test_diagnostic_modal_shows_incompatible_ffmpeg_upgrade()`
+- **Dependências Confirmadas**: [[src/ui/components/diag_modal.py]], [[src/utils/diagnostics.py]] | *Externas*: `customtkinter`, `io`, `os`, `tempfile`, `unittest`, `zipfile`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: reflection (`getattr`/`setattr`), chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta
 

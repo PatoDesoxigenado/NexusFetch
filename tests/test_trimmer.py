@@ -515,3 +515,86 @@ def test_trim_remote_403_retries_same_url_then_alternate_client(tmp_path, monkey
     assert ffmpeg_urls[2] == ["https://cdn.example.com/alt_v.mp4", "https://cdn.example.com/alt_a.m4a"]
     # Garante que Estágio A invocou espera de ~3s
     assert any(delta > 1.5 and margin == 0.0 for delta, margin in wait_calls)
+
+
+def test_trim_remote_upgrades_incompatible_ffmpeg_before_running(tmp_path, monkeypatch):
+    """Se FFmpeg atual for 8.1/Schannel, recorte remoto deve instalar build estável antes do FFmpeg."""
+    events = []
+
+    class FakeYdl:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, url, download=False):
+            return {
+                "title": "Stable Test",
+                "http_headers": {"User-Agent": "TestAgent"},
+                "requested_formats": [
+                    {
+                        "format_id": "401",
+                        "height": 2160,
+                        "vcodec": "av01",
+                        "acodec": "none",
+                        "protocol": "https",
+                        "url": "https://cdn.example.com/v.mp4",
+                        "available_at": 0,
+                    },
+                    {
+                        "format_id": "140",
+                        "height": None,
+                        "vcodec": "none",
+                        "acodec": "mp4a.40.2",
+                        "protocol": "https",
+                        "url": "https://cdn.example.com/a.m4a",
+                        "available_at": 0,
+                    },
+                ],
+            }
+
+    state = {"upgraded": False}
+
+    def fake_find_detailed():
+        if not state["upgraded"]:
+            return True, "C:/old/ffmpeg-8.1.exe", "ffmpeg 8.1", False, "FFmpeg 8.1 regressão"
+        return True, "C:/stable/ffmpeg-9.1.exe", "ffmpeg 9.1", True, ""
+
+    def fake_install_auto(on_progress=None):
+        events.append("install_ffmpeg_auto")
+        state["upgraded"] = True
+        return True, "FFmpeg 9.1 instalado"
+
+    def fake_run_ffmpeg(self, cmd, clip_duration, on_progress=None, status_prefix=""):
+        events.append(("run_ffmpeg", cmd[0]))
+        with open(cmd[-1], "wb") as f:
+            f.write(b"ok-mp4")
+        return True, ""
+
+    monkeypatch.setattr("src.utils.diagnostics.find_ffmpeg_detailed", fake_find_detailed)
+    monkeypatch.setattr("src.utils.diagnostics.install_ffmpeg_auto", fake_install_auto)
+    monkeypatch.setattr("src.core.trimmer.get_ffmpeg_executable", lambda: "C:/stable/ffmpeg-9.1.exe" if state["upgraded"] else "C:/old/ffmpeg-8.1.exe")
+    monkeypatch.setattr("yt_dlp.YoutubeDL", FakeYdl)
+    monkeypatch.setattr(MediaTrimmer, "_run_ffmpeg", fake_run_ffmpeg)
+
+    trimmer = MediaTrimmer()
+    info = TrimSourceInfo(
+        source_type="url",
+        source="https://youtu.be/YDYOgEvafH8",
+        title="Stable Test",
+        duration_sec=120.0,
+        platform="youtube",
+    )
+    ok, msg, out_path = trimmer.trim(
+        source_info=info,
+        start_sec=10.0,
+        end_sec=20.0,
+        output_dir=str(tmp_path),
+    )
+    assert ok is True, msg
+    assert out_path and os.path.isfile(out_path)
+    assert events == ["install_ffmpeg_auto", ("run_ffmpeg", "C:/stable/ffmpeg-9.1.exe")]

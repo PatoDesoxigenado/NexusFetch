@@ -52,11 +52,18 @@ class DiagnosticModal(ctk.CTkToplevel):
         items_frame.pack(fill="x", padx=16, pady=4)
 
         # 1. FFmpeg
+        if self.diag_result.ffmpeg_available and self.diag_result.ffmpeg_compatible:
+            ff_status_txt, ff_status_clr = "Instalado", Theme.SUCCESS
+        elif self.diag_result.ffmpeg_available and not self.diag_result.ffmpeg_compatible:
+            ff_status_txt, ff_status_clr = "Versão Incompatível", Theme.WARNING
+        else:
+            ff_status_txt, ff_status_clr = "Não Encontrado", Theme.DANGER
+
         self.lbl_ffmpeg_status = self._add_status_row(
             items_frame,
             "FFmpeg (Conversor de Áudio/Vídeo):",
-            "Instalado" if self.diag_result.ffmpeg_available else "Não Encontrado",
-            Theme.SUCCESS if self.diag_result.ffmpeg_available else Theme.DANGER
+            ff_status_txt,
+            ff_status_clr,
         )
 
         # 2. Conexão
@@ -75,19 +82,34 @@ class DiagnosticModal(ctk.CTkToplevel):
             Theme.SUCCESS if self.diag_result.write_permission else Theme.DANGER
         )
 
-        # Seção do FFmpeg caso falte
+        # Seção do FFmpeg caso falte ou seja versão incompatível
         self.ffmpeg_action_container = ctk.CTkFrame(main_frame, fg_color="transparent")
         self.ffmpeg_action_container.pack(fill="x", padx=16, pady=10)
 
-        if not self.diag_result.ffmpeg_available:
+        missing_ffmpeg = not self.diag_result.ffmpeg_available
+        incompat_ffmpeg = self.diag_result.ffmpeg_available and not self.diag_result.ffmpeg_compatible
+        needs_ffmpeg_install = missing_ffmpeg or incompat_ffmpeg
+
+        if needs_ffmpeg_install:
             self.warn_box = ctk.CTkFrame(self.ffmpeg_action_container, fg_color="#2A1515", corner_radius=Theme.CORNER_RADIUS_SM, border_width=1, border_color="#7F1D1D")
             self.warn_box.pack(fill="x", pady=(0, 8))
 
-            msg = (
-                "⚠️ O FFmpeg não foi encontrado no sistema.\n"
-                "Para converter músicas em MP3 e mesclar vídeos em alta definição (1080p+),\n"
-                "o Nexus Fetch pode baixar e configurar o FFmpeg automaticamente para você."
-            )
+            if incompat_ffmpeg:
+                msg = (
+                    "⚠️ A versão do FFmpeg detectada no sistema (ex.: FFmpeg 8.1 / Schannel)\n"
+                    "possui um bug que trava recortes remotos.\n"
+                    "O Nexus Fetch pode baixar e instalar a versão estável (FFmpeg 9.1+)\n"
+                    "isolada na pasta do app, sem alterar o FFmpeg global do seu PC."
+                )
+                btn_install_txt = "⚡ Instalar FFmpeg Estável para o Nexus Fetch (1-Clique)"
+            else:
+                msg = (
+                    "⚠️ O FFmpeg não foi encontrado no sistema.\n"
+                    "Para converter músicas em MP3 e mesclar vídeos em alta definição (1080p+),\n"
+                    "o Nexus Fetch pode baixar e configurar o FFmpeg automaticamente para você."
+                )
+                btn_install_txt = "⚡ Baixar e Instalar FFmpeg Automaticamente (1-Clique)"
+
             self.lbl_warn_msg = ctk.CTkLabel(
                 self.warn_box,
                 text=msg,
@@ -121,7 +143,7 @@ class DiagnosticModal(ctk.CTkToplevel):
             # Botão de Instalação Automática
             self.btn_auto_install = ctk.CTkButton(
                 self.ffmpeg_action_container,
-                text="⚡ Baixar e Instalar FFmpeg Automaticamente (1-Clique)",
+                text=btn_install_txt,
                 fg_color=Theme.PRIMARY,
                 hover_color=Theme.PRIMARY_HOVER,
                 font=Theme.FONT_BODY_BOLD,
@@ -147,8 +169,8 @@ class DiagnosticModal(ctk.CTkToplevel):
         self.btn_continue = ctk.CTkButton(
             main_frame,
             text="Entendido, Continuar para o App",
-            fg_color=Theme.SECONDARY if not self.diag_result.ffmpeg_available else Theme.PRIMARY,
-            hover_color=Theme.SECONDARY_HOVER if not self.diag_result.ffmpeg_available else Theme.PRIMARY_HOVER,
+            fg_color=Theme.SECONDARY if needs_ffmpeg_install else Theme.PRIMARY,
+            hover_color=Theme.SECONDARY_HOVER if needs_ffmpeg_install else Theme.PRIMARY_HOVER,
             font=Theme.FONT_BODY_BOLD,
             height=38,
             command=self._handle_continue
@@ -197,7 +219,7 @@ class DiagnosticModal(ctk.CTkToplevel):
 
     def _on_install_finished(self, success: bool, message: str):
         if success:
-            self.lbl_ffmpeg_status.configure(text="● Instalado", text_color=Theme.SUCCESS)
+            self.lbl_ffmpeg_status.configure(text="● Instalado (Estável)", text_color=Theme.SUCCESS)
             self.install_progress_bar.set(1.0)
             self.install_progress_bar.configure(progress_color=Theme.SUCCESS)
             self.lbl_install_status.configure(text=f"✓ {message}", text_color=Theme.SUCCESS)

@@ -115,7 +115,7 @@ def test_find_ffmpeg_detailed_skips_schannel_and_picks_gyan_on_path(tmp_path, mo
         exe = cmd[0]
         if str(ytdlp_exe) == exe:
             return MagicMock(returncode=0, stdout="ffmpeg version N-123778\nconfiguration: --enable-schannel\n")
-        return MagicMock(returncode=0, stdout="ffmpeg version 8.1-www.gyan.dev\nconfiguration: --enable-gnutls\n")
+        return MagicMock(returncode=0, stdout="ffmpeg version 9.1-www.gyan.dev\nconfiguration: --enable-gnutls\nlibavformat    63. 16.100\n")
 
     with patch("subprocess.run", side_effect=fake_run):
         ok, path, ver, compat, reason = find_ffmpeg_detailed()
@@ -124,7 +124,7 @@ def test_find_ffmpeg_detailed_skips_schannel_and_picks_gyan_on_path(tmp_path, mo
     assert compat is True
     assert reason == ""
     assert path == str(gyan_exe)
-    assert "8.1" in (ver or "")
+    assert "9.1" in (ver or "")
     assert os.environ["PATH"].split(os.pathsep)[0] == str(gyan_dir)
 
 
@@ -185,3 +185,96 @@ def test_install_ffmpeg_auto_installs_gyan_atomically(tmp_path, monkeypatch):
     assert (bin_dir / "ffmpeg.exe").is_file()
     assert (bin_dir / "ffprobe.exe").is_file()
     assert os.environ["PATH"].split(os.pathsep)[0] == str(bin_dir)
+
+
+def test_is_ffmpeg_build_compatible_rejects_ffmpeg_8_1_and_accepts_8_0_and_9_1():
+    v80 = (
+        "ffmpeg version 8.0-essentials_build-www.gyan.dev\n"
+        "configuration: --enable-gpl --enable-gnutls\n"
+        "libavutil      60.  8.100 / 60.  8.100\n"
+        "libavformat    62.  3.100 / 62.  3.100\n"
+    )
+    assert is_ffmpeg_build_compatible(v80, platform_name="nt") == (True, "")
+
+    v81 = (
+        "ffmpeg version 8.1-full_build-www.gyan.dev\n"
+        "configuration: --enable-gpl --enable-gnutls\n"
+        "libavutil      60. 26.100 / 60. 26.100\n"
+        "libavformat    62. 12.100 / 62. 12.100\n"
+    )
+    ok81, reason81 = is_ffmpeg_build_compatible(v81, platform_name="nt")
+    assert ok81 is False
+    assert "8.1" in reason81
+
+    n_git_81 = (
+        "ffmpeg version N-123778-g3b55818764-20260331\n"
+        "configuration: --enable-gpl --enable-gnutls\n"
+        "libavformat    62. 12.100 / 62. 12.100\n"
+    )
+    ok_git, reason_git = is_ffmpeg_build_compatible(n_git_81, platform_name="nt")
+    assert ok_git is False
+    assert "62.12" in reason_git
+
+    v91 = (
+        "ffmpeg version 9.1-essentials_build-www.gyan.dev\n"
+        "configuration: --enable-gpl --enable-gnutls\n"
+        "libavutil      61. 19.100 / 61. 19.100\n"
+        "libavformat    63. 16.100 / 63. 16.100\n"
+    )
+    assert is_ffmpeg_build_compatible(v91, platform_name="nt") == (True, "")
+
+
+def test_install_ffmpeg_auto_is_idempotent_when_local_compatible(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.argv", [str(tmp_path / "NexusFetch.exe")])
+    monkeypatch.setattr(os.path, "expanduser", lambda p: str(tmp_path) if p == "~" else p)
+    monkeypatch.setenv("PATH", "")
+
+    bin_dir = tmp_path / ".nexusfetch" / "bin"
+    bin_dir.mkdir(parents=True)
+    exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    (bin_dir / exe_name).write_bytes(b"fake")
+
+    mock_proc = MagicMock(
+        returncode=0,
+        stdout="ffmpeg version 9.1-essentials_build-www.gyan.dev\nconfiguration: --enable-gnutls\nlibavformat    63. 16.100\n",
+    )
+    with patch("subprocess.run", return_value=mock_proc), \
+         patch("urllib.request.urlopen") as mock_urlopen:
+        ok, msg = install_ffmpeg_auto()
+
+    assert ok is True
+    assert "já instalado" in msg
+    mock_urlopen.assert_not_called()
+    assert os.environ["PATH"].split(os.pathsep)[0] == str(bin_dir)
+
+
+def test_diagnostic_modal_shows_incompatible_ffmpeg_upgrade():
+    import customtkinter as ctk
+    from src.utils.diagnostics import DiagnosticResult
+    from src.ui.components.diag_modal import DiagnosticModal
+
+    root = ctk.CTk()
+    root.withdraw()
+    try:
+        res = DiagnosticResult(
+            ffmpeg_available=True,
+            ffmpeg_path="C:/WinGet/ffmpeg-8.1/ffmpeg.exe",
+            ffmpeg_version="ffmpeg version 8.1-full_build",
+            internet_available=True,
+            write_permission=True,
+            missing_critical=[],
+            warnings=["FFmpeg 8.1 incompatível"],
+            ffmpeg_compatible=False,
+            ffmpeg_incompat_reason="FFmpeg 8.1",
+        )
+        assert res.is_all_ok is False
+        modal = DiagnosticModal(root, res)
+        assert "Incompatível" in modal.lbl_ffmpeg_status.cget("text")
+        assert hasattr(modal, "btn_auto_install")
+        assert "Estável" in modal.btn_auto_install.cget("text")
+        modal.destroy()
+    finally:
+        try:
+            root.destroy()
+        except Exception:
+            pass

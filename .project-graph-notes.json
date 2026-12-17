@@ -16,9 +16,15 @@
     },
     "src/utils/diagnostics.py": {
       "summary": [
-        "Inspeciona todos os binários FFmpeg locais e do PATH via `find_ffmpeg_detailed()` e `is_ffmpeg_build_compatible()`, rejeitando builds Windows `--enable-schannel` (que travam em seek HTTP de MP4 fragmentado) e priorizando builds GnuTLS/OpenSSL (ex.: `gyan.dev`) no início do `PATH`.",
-        "Instala automaticamente em `~/.nexusfetch/bin` via `install_ffmpeg_auto()` (gyan.dev GnuTLS no Windows) e `install_deno_auto()` usando `certifi` SSL em PCs limpos.",
-        "Consumido na inicialização por [[src/ui/app.py]] (checa FFmpeg incompatível em background) e por [[src/core/converter.py]] / [[src/core/trimmer.py]] para localizar o binário seguro."
+        "Inspeciona todos os binários FFmpeg locais e do PATH via `find_ffmpeg_detailed()` e `is_ffmpeg_build_compatible()`, rejeitando builds Windows `--enable-schannel` e a linha `FFmpeg 8.1` (`libavformat 62.10+`) que travam em seek HTTP de MP4 fragmentado, priorizando builds estáveis (`8.0` ou `9.1+` GnuTLS/OpenSSL) no início do `PATH`.",
+        "Instala automaticamente de forma idempotente em `~/.nexusfetch/bin` via `install_ffmpeg_auto()` (gyan.dev GnuTLS 9.1+ no Windows) e `install_deno_auto()` usando `certifi` SSL em PCs limpos.",
+        "Consumido na inicialização por [[src/ui/app.py]] + [[src/ui/components/diag_modal.py]] (avisa versão incompatível com botão 1-clique) e por [[src/core/trimmer.py]] (pre-flight guard) e [[src/core/converter.py]]."
+      ]
+    },
+    "src/ui/components/diag_modal.py": {
+      "summary": [
+        "Modal inicial de diagnóstico exibido por [[src/ui/app.py]] quando FFmpeg está ausente, é incompatível (`ffmpeg_compatible=False`, ex.: 8.1/Schannel) ou sem permissão de escrita.",
+        "Oferece botão 1-clique com barra de progresso para baixar e instalar isoladamente o FFmpeg estável (9.1+ GnuTLS) em `~/.nexusfetch/bin` via `install_ffmpeg_auto()` sem alterar o FFmpeg global do usuário."
       ]
     }
   }

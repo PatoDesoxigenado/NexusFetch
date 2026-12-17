@@ -642,6 +642,22 @@ class MediaTrimmer:
                 ok, err = self._run_ffmpeg(cmd, clip_duration, on_progress, f"Recortando ({engine_label})")
                 final_path = output_path
             else:
+                from src.utils.diagnostics import find_ffmpeg_detailed, install_ffmpeg_auto
+
+                ff_ok, ff_path, _ff_ver, ff_compat, ff_reason = find_ffmpeg_detailed()
+                if ff_ok and not ff_compat:
+                    log_warning(f"[Trimmer] FFmpeg atual incompatível ({ff_path}: {ff_reason}). Instalando versão estável...")
+                    if on_progress:
+                        on_progress(0.03, "FFmpeg incompatível detectado — baixando versão estável...")
+                    inst_ok, inst_msg = install_ffmpeg_auto(
+                        on_progress=(lambda pct, msg: on_progress(0.03 + (pct / 100.0) * 0.04, msg)) if on_progress else None
+                    )
+                    if self._cancel_event.is_set():
+                        return False, "Recorte cancelado pelo usuário.", None
+                    if not inst_ok:
+                        return False, f"FFmpeg do sistema incompatível ({ff_reason}) e falha ao baixar versão estável: {inst_msg}", None
+                    ffmpeg_exe = get_ffmpeg_executable()
+
                 log_info(
                     f"[Trimmer] Iniciando recorte remoto ({format_timestamp_hms(start_sec)} -> "
                     f"{format_timestamp_hms(end_sec)}, max_height={max_height}, audio_only={audio_only}): {source_info.source}"
