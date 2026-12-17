@@ -213,7 +213,6 @@ def test_trim_remote_aborts_immediately_on_hls_precheck(tmp_path, monkeypatch):
     class FakeYdl:
         def __init__(self, opts):
             self.opts = opts
-            self.process_called = False
         def __enter__(self):
             return self
         def __exit__(self, *args):
@@ -222,24 +221,51 @@ def test_trim_remote_aborts_immediately_on_hls_precheck(tmp_path, monkeypatch):
             return {
                 "title": "Fake Video",
                 "requested_formats": [
-                    {"format_id": "628", "height": 2160, "protocol": "m3u8_native", "url": "https://manifest.googlevideo.com/a.m3u8"},
-                    {"format_id": "234", "height": None, "protocol": "m3u8_native", "url": "https://manifest.googlevideo.com/b.m3u8"},
+                    {"format_id": "628", "height": 2160, "vcodec": "vp09", "acodec": "none", "protocol": "m3u8_native", "url": "https://manifest.googlevideo.com/a.m3u8"},
+                    {"format_id": "234", "height": None, "vcodec": "none", "acodec": "mp4a", "protocol": "m3u8_native", "url": "https://manifest.googlevideo.com/b.m3u8"},
                 ],
             }
-        def process_ie_result(self, info, download=False):
-            self.process_called = True
 
     monkeypatch.setattr("yt_dlp.YoutubeDL", FakeYdl)
     trimmer = MediaTrimmer()
-    ok, err, out_path = trimmer._trim_remote_via_ytdlp(
-        url="https://youtu.be/YDYOgEvafH8",
+    info = TrimSourceInfo(
+        source_type="url",
+        source="https://youtu.be/YDYOgEvafH8",
+        title="Fake Video",
+        duration_sec=8169.0,
+    )
+    ok, err, out_path = trimmer.trim(
+        source_info=info,
         start_sec=4200.0,
         end_sec=4260.0,
-        output_path=str(tmp_path / "out.mp4"),
-        ffmpeg_exe="ffmpeg",
+        output_dir=str(tmp_path),
         audio_only=False,
         max_height=None,
     )
     assert ok is False
     assert out_path is None
     assert "apenas stream HLS" in err
+
+
+def test_trim_cancel_terminates_ffmpeg_immediately(tmp_path):
+    ffmpeg = get_ffmpeg_executable()
+    if not ffmpeg:
+        pytest.skip("FFmpeg indisponível no ambiente")
+
+    import threading, time
+    trimmer = MediaTrimmer()
+    out_file = str(tmp_path / "cancelled.mp4")
+    # Gera fluxo sintético longo (~60s) com reencode lento para garantir cancelamento durante execução
+    cmd = [
+        ffmpeg, "-y", "-re",
+        "-f", "lavfi", "-i", "testsrc=duration=60:size=320x240:rate=30",
+        "-c:v", "libx264", "-preset", "ultrafast",
+        out_file,
+    ]
+    threading.Timer(0.6, trimmer.cancel).start()
+    t0 = time.monotonic()
+    ok, err = trimmer._run_ffmpeg(cmd, 60.0)
+    elapsed = time.monotonic() - t0
+    assert ok is False
+    assert "cancelado" in err.lower()
+    assert elapsed < 4.0

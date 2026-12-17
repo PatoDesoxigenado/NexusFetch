@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > Mapa estrutural e semântico para Obsidian e Otimização de Tokens do Antigravity.
-> **Atualizado em**: 2026-12-17 14:45:39 | **Stack**: Python | **Arquivos Indexados**: 59
+> **Atualizado em**: 2026-12-17 16:19:07 | **Stack**: Python | **Arquivos Indexados**: 59
 > **Legenda de Certeza**: `-->` Confirmada | `-.->` Inferida | `⚠️` Dependência Dinâmica/Desconhecida (exige validação no código).
 
 ## 1. Índice Estrutural (Visão Rápida)
@@ -491,8 +491,8 @@ graph TD
 
 ### [[tests/test_trimmer.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def test_parse_and_format_timestamps()`, `def test_validate_trim_range()`, `def test_remote_command_uses_input_seeking_before_i()`, `def test_local_trim_real_ffmpeg()`, `def ctk_trim_root()`, `def test_ui_trimmer_view_and_navbar_menu()`, `def test_remote_format_selector_prioritizes_https()`, `def test_get_ytdlp_js_opts_detects_runtimes()`, `def test_trim_remote_aborts_immediately_on_hls_precheck()`
-- **Dependências Confirmadas**: [[src/config.py]], [[src/core/converter.py]], [[src/core/trimmer.py]], [[src/ui/components/navbar.py]], [[src/ui/components/trimmer_view.py]], [[src/utils/helpers.py]] | *Externas*: `customtkinter`, `os`, `pytest`, `subprocess`
+- **Símbolos principais**: `def test_parse_and_format_timestamps()`, `def test_validate_trim_range()`, `def test_remote_command_uses_input_seeking_before_i()`, `def test_local_trim_real_ffmpeg()`, `def ctk_trim_root()`, `def test_ui_trimmer_view_and_navbar_menu()`, `def test_remote_format_selector_prioritizes_https()`, `def test_get_ytdlp_js_opts_detects_runtimes()`, `def test_trim_remote_aborts_immediately_on_hls_precheck()`, `def test_trim_cancel_terminates_ffmpeg_immediately()`
+- **Dependências Confirmadas**: [[src/config.py]], [[src/core/converter.py]], [[src/core/trimmer.py]], [[src/ui/components/navbar.py]], [[src/ui/components/trimmer_view.py]], [[src/utils/helpers.py]] | *Externas*: `customtkinter`, `os`, `pytest`, `subprocess`, `threading`, `time`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: reflection (`getattr`/`setattr`), chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta
 
