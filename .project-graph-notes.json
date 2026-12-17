@@ -6,6 +6,13 @@
         "Injeta a capa JPEG como stream ID3v2.3 attached_pic (APIC) no MP3 via FFmpeg de forma atômica (os.replace).",
         "Consumido por [[src/core/downloader.py]] após downloads em modo áudio (single, playlist e Multi-Download)."
       ]
+    },
+    "src/core/trimmer.py": {
+      "summary": [
+        "Motor de recorte rápido via FFmpeg direto (input seeking `-ss` antes de `-i` sobre HTTPS Range) com suporte a cancelamento imediato e fallback GPU/CPU.",
+        "Sincroniza o timestamp `available_at` retornado pelo yt-dlp 2026+ (`_wait_until_available` cancelável) antes de abrir o stream, evitando HTTP 403 em anúncios pre-roll (`tv_samsung`).",
+        "Recuperação de 403 em 2 estágios: (A) aguarda na mesma sessão preservando o token já maturado; (B) re-resolve com `player_client` alternativo (`visionos`, `web`). Consumido por [[src/ui/components/trimmer_view.py]] e usa [[src/utils/helpers.py]]."
+      ]
     }
   }
 }

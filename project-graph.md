@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > Mapa estrutural e semântico para Obsidian e Otimização de Tokens do Antigravity.
-> **Atualizado em**: 2026-12-17 16:19:07 | **Stack**: Python | **Arquivos Indexados**: 59
+> **Atualizado em**: 2026-12-17 16:48:28 | **Stack**: Python | **Arquivos Indexados**: 59
 > **Legenda de Certeza**: `-->` Confirmada | `-.->` Inferida | `⚠️` Dependência Dinâmica/Desconhecida (exige validação no código).
 
 ## 1. Índice Estrutural (Visão Rápida)
@@ -283,9 +283,12 @@ graph TD
 - **Testes associados**: [[tests/test_carousel.py]], [[tests/test_downloader.py]], [[tests/test_extra_features.py]]
 
 ### [[src/core/trimmer.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
-- **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
+- **Resumo (IA)**:
+  - Motor de recorte rápido via FFmpeg direto (input seeking `-ss` antes de `-i` sobre HTTPS Range) com suporte a cancelamento imediato e fallback GPU/CPU.
+  - Sincroniza o timestamp `available_at` retornado pelo yt-dlp 2026+ (`_wait_until_available` cancelável) antes de abrir o stream, evitando HTTP 403 em anúncios pre-roll (`tv_samsung`).
+  - Recuperação de 403 em 2 estágios: (A) aguarda na mesma sessão preservando o token já maturado; (B) re-resolve com `player_client` alternativo (`visionos`, `web`). Consumido por [[src/ui/components/trimmer_view.py]] e usa [[src/utils/helpers.py]].
 - **Símbolos principais**: `class TrimSourceInfo`, `def parse_timestamp()`, `def format_timestamp_hms()`, `def format_timestamp_slug()`, `def validate_trim_range()`, `def _pick_hardware_or_cpu_video_args()`, `def _format_ffmpeg_headers()`, `def _build_remote_format_selector()`, `class _YtdlpTrimmerLogger`, `def _resolve_remote_streams()`, `def analyze_trim_source()`, `def build_local_trim_command()`
-- **Dependências Confirmadas**: [[src/core/converter.py]], [[src/utils/helpers.py]], [[src/utils/logger.py]], [[src/utils/validators.py]] | *Externas*: `dataclasses`, `os`, `re`, `subprocess`, `sys`, `threading`, `time`, `typing`, `yt_dlp`
+- **Dependências Confirmadas**: [[src/core/converter.py]], [[src/utils/helpers.py]], [[src/utils/logger.py]], [[src/utils/validators.py]] | *Externas*: `dataclasses`, `math`, `os`, `re`, `subprocess`, `sys`, `threading`, `time`, `typing`, `yt_dlp`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa (Confirmado) / Impacto**: [[src/ui/components/trimmer_view.py]], [[tests/test_trimmer.py]] → *Impacto indireto*: [[main.py]], [[src/ui/app.py]]
 - **Testes associados**: [[tests/test_trimmer.py]]
@@ -491,7 +494,7 @@ graph TD
 
 ### [[tests/test_trimmer.py]] ⚠️ *(contém conexões dinâmicas/ocultas)*
 - **Resumo (IA)**: *(pendente — preencher ao criar ou realizar alteração crucial)*
-- **Símbolos principais**: `def test_parse_and_format_timestamps()`, `def test_validate_trim_range()`, `def test_remote_command_uses_input_seeking_before_i()`, `def test_local_trim_real_ffmpeg()`, `def ctk_trim_root()`, `def test_ui_trimmer_view_and_navbar_menu()`, `def test_remote_format_selector_prioritizes_https()`, `def test_get_ytdlp_js_opts_detects_runtimes()`, `def test_trim_remote_aborts_immediately_on_hls_precheck()`, `def test_trim_cancel_terminates_ffmpeg_immediately()`
+- **Símbolos principais**: `def test_parse_and_format_timestamps()`, `def test_validate_trim_range()`, `def test_remote_command_uses_input_seeking_before_i()`, `def test_local_trim_real_ffmpeg()`, `def ctk_trim_root()`, `def test_ui_trimmer_view_and_navbar_menu()`, `def test_remote_format_selector_prioritizes_https()`, `def test_get_ytdlp_js_opts_detects_runtimes()`, `def test_trim_remote_aborts_immediately_on_hls_precheck()`, `def test_trim_cancel_terminates_ffmpeg_immediately()`, `def test_trim_remote_honors_available_at_before_ffmpeg()`, `def test_trim_remote_cancel_during_available_at_wait()`
 - **Dependências Confirmadas**: [[src/config.py]], [[src/core/converter.py]], [[src/core/trimmer.py]], [[src/ui/components/navbar.py]], [[src/ui/components/trimmer_view.py]], [[src/utils/helpers.py]] | *Externas*: `customtkinter`, `os`, `pytest`, `subprocess`, `threading`, `time`
 - **⚠️ Dependências Desconhecidas / Dinâmicas**: reflection (`getattr`/`setattr`), chamada de processo externo (`subprocess`/`os.system`)
 - **Quem usa / Impacto**: Entrypoint ou sem referência estática direta

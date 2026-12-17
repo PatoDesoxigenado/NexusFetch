@@ -269,3 +269,249 @@ def test_trim_cancel_terminates_ffmpeg_immediately(tmp_path):
     assert ok is False
     assert "cancelado" in err.lower()
     assert elapsed < 4.0
+
+
+def test_trim_remote_honors_available_at_before_ffmpeg(tmp_path, monkeypatch):
+    """Garante que o trimmer aguarde `available_at` antes de disparar o FFmpeg."""
+    import time
+
+    target_available_at = time.time() + 0.15
+    call_times = []
+    progress_msgs = []
+
+    class FakeYdl:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, url, download=False):
+            return {
+                "title": "Ad Gated Video",
+                "http_headers": {"User-Agent": "TestAgent"},
+                "requested_formats": [
+                    {
+                        "format_id": "401",
+                        "height": 2160,
+                        "vcodec": "av01",
+                        "acodec": "none",
+                        "protocol": "https",
+                        "url": "https://cdn.example.com/v.mp4",
+                        "available_at": target_available_at,
+                    },
+                    {
+                        "format_id": "140",
+                        "height": None,
+                        "vcodec": "none",
+                        "acodec": "mp4a.40.2",
+                        "protocol": "https",
+                        "url": "https://cdn.example.com/a.m4a",
+                        "available_at": target_available_at,
+                    },
+                ],
+            }
+
+    def fake_run_ffmpeg(self, cmd, clip_duration, on_progress=None, status_prefix=""):
+        call_times.append(time.time())
+        out_path = cmd[-1]
+        with open(out_path, "wb") as f:
+            f.write(b"fake-mp4")
+        return True, ""
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", FakeYdl)
+    monkeypatch.setattr(MediaTrimmer, "_run_ffmpeg", fake_run_ffmpeg)
+
+    trimmer = MediaTrimmer()
+    info = TrimSourceInfo(
+        source_type="url",
+        source="https://youtu.be/YDYOgEvafH8",
+        title="Ad Gated Video",
+        duration_sec=120.0,
+        platform="youtube",
+    )
+    ok, msg, out_path = trimmer.trim(
+        source_info=info,
+        start_sec=10.0,
+        end_sec=20.0,
+        output_dir=str(tmp_path),
+        on_progress=lambda pct, text: progress_msgs.append(text),
+    )
+    assert ok is True, msg
+    assert out_path and os.path.isfile(out_path)
+    assert len(call_times) == 1
+    assert call_times[0] >= target_available_at
+    assert any("Aguardando liberação" in m for m in progress_msgs)
+
+
+def test_trim_remote_cancel_during_available_at_wait(tmp_path, monkeypatch):
+    """Cancelar durante a espera de `available_at` deve abortar imediatamente sem chamar FFmpeg."""
+    import threading
+    import time
+
+    ffmpeg_called = []
+
+    class FakeYdl:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, url, download=False):
+            return {
+                "title": "Long Wait Video",
+                "http_headers": {"User-Agent": "TestAgent"},
+                "requested_formats": [
+                    {
+                        "format_id": "401",
+                        "height": 2160,
+                        "vcodec": "av01",
+                        "acodec": "none",
+                        "protocol": "https",
+                        "url": "https://cdn.example.com/v.mp4",
+                        "available_at": time.time() + 15.0,
+                    },
+                    {
+                        "format_id": "140",
+                        "height": None,
+                        "vcodec": "none",
+                        "acodec": "mp4a.40.2",
+                        "protocol": "https",
+                        "url": "https://cdn.example.com/a.m4a",
+                        "available_at": time.time() + 15.0,
+                    },
+                ],
+            }
+
+    def fake_run_ffmpeg(self, *args, **kwargs):
+        ffmpeg_called.append(True)
+        return True, ""
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", FakeYdl)
+    monkeypatch.setattr(MediaTrimmer, "_run_ffmpeg", fake_run_ffmpeg)
+
+    trimmer = MediaTrimmer()
+    info = TrimSourceInfo(
+        source_type="url",
+        source="https://youtu.be/YDYOgEvafH8",
+        title="Long Wait Video",
+        duration_sec=120.0,
+        platform="youtube",
+    )
+    threading.Timer(0.25, trimmer.cancel).start()
+    t0 = time.monotonic()
+    ok, err, out_path = trimmer.trim(
+        source_info=info,
+        start_sec=10.0,
+        end_sec=20.0,
+        output_dir=str(tmp_path),
+    )
+    elapsed = time.monotonic() - t0
+    assert ok is False
+    assert out_path is None
+    assert "cancelado" in err.lower()
+    assert elapsed < 1.5
+    assert ffmpeg_called == []
+
+
+def test_trim_remote_403_retries_same_url_then_alternate_client(tmp_path, monkeypatch):
+    """Em HTTP 403: Estágio A reutiliza a mesma URL após espera; Estágio B alterna para visionos/web."""
+    import time
+
+    ydl_calls = []
+    ffmpeg_urls = []
+    wait_calls = []
+
+    class FakeYdl:
+        def __init__(self, opts):
+            self.opts = opts
+            ydl_calls.append(opts.get("extractor_args"))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, url, download=False):
+            tag = "alt" if self.opts.get("extractor_args") else "init"
+            return {
+                "title": "Retry Video",
+                "http_headers": {"User-Agent": "TestAgent"},
+                "requested_formats": [
+                    {
+                        "format_id": "401",
+                        "height": 2160,
+                        "vcodec": "av01",
+                        "acodec": "none",
+                        "protocol": "https",
+                        "url": f"https://cdn.example.com/{tag}_v.mp4",
+                        "available_at": 0,
+                    },
+                    {
+                        "format_id": "140",
+                        "height": None,
+                        "vcodec": "none",
+                        "acodec": "mp4a.40.2",
+                        "protocol": "https",
+                        "url": f"https://cdn.example.com/{tag}_a.m4a",
+                        "available_at": 0,
+                    },
+                ],
+            }
+
+    def fake_run_ffmpeg(self, cmd, clip_duration, on_progress=None, status_prefix=""):
+        inputs = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "-i"]
+        ffmpeg_urls.append(inputs)
+        if len(ffmpeg_urls) <= 2:
+            return False, "Server returned 403 Forbidden (access denied)"
+        with open(cmd[-1], "wb") as f:
+            f.write(b"ok-mp4")
+        return True, ""
+
+    orig_wait = MediaTrimmer._wait_until_available
+
+    def spy_wait(self, available_at, on_progress=None, safety_margin=1.0, **kwargs):
+        wait_calls.append((available_at - time.time(), safety_margin))
+        if available_at and available_at > time.time():
+            return orig_wait(self, time.time() + 0.05, on_progress=on_progress, safety_margin=0.0, **kwargs)
+        return orig_wait(self, available_at, on_progress=on_progress, safety_margin=safety_margin, **kwargs)
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", FakeYdl)
+    monkeypatch.setattr(MediaTrimmer, "_run_ffmpeg", fake_run_ffmpeg)
+    monkeypatch.setattr(MediaTrimmer, "_wait_until_available", spy_wait)
+
+    trimmer = MediaTrimmer()
+    info = TrimSourceInfo(
+        source_type="url",
+        source="https://youtu.be/YDYOgEvafH8",
+        title="Retry Video",
+        duration_sec=120.0,
+        platform="youtube",
+    )
+    ok, msg, out_path = trimmer.trim(
+        source_info=info,
+        start_sec=10.0,
+        end_sec=20.0,
+        output_dir=str(tmp_path),
+    )
+    assert ok is True, msg
+    assert out_path and os.path.isfile(out_path)
+    # 1a chamada ydl = default (None), 2a chamada ydl = alternate (visionos/web) após 2 falhas 403
+    assert len(ydl_calls) == 2
+    assert ydl_calls[0] is None
+    assert ydl_calls[1] == {"youtube": {"player_client": ["visionos", "web"]}}
+    # Chamada 1 e 2 usam MESMA URL inicial (Estágio A); Chamada 3 usa URL alternativa (Estágio B)
+    assert len(ffmpeg_urls) == 3
+    assert ffmpeg_urls[0] == ["https://cdn.example.com/init_v.mp4", "https://cdn.example.com/init_a.m4a"]
+    assert ffmpeg_urls[1] == ffmpeg_urls[0]
+    assert ffmpeg_urls[2] == ["https://cdn.example.com/alt_v.mp4", "https://cdn.example.com/alt_a.m4a"]
+    # Garante que Estágio A invocou espera de ~3s
+    assert any(delta > 1.5 and margin == 0.0 for delta, margin in wait_calls)

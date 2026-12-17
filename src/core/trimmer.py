@@ -1,4 +1,5 @@
 """Motor de Recorte Rápido (Trim / Clip) para Links Remotos (YouTube/X/Instagram) e Arquivos Locais via FFmpeg."""
+import math
 import os
 import re
 import sys
@@ -203,11 +204,12 @@ def _resolve_remote_streams(
     url: str,
     audio_only: bool = False,
     max_height: Optional[int] = None,
-) -> Tuple[Optional[str], Optional[str], Optional[Dict[str, str]], Optional[Dict[str, str]], Dict, List[Tuple]]:
+    player_clients: Optional[List[str]] = None,
+) -> Tuple[Optional[str], Optional[str], Optional[Dict[str, str]], Optional[Dict[str, str]], Dict, List[Tuple], float]:
     """
     Usa yt-dlp (sem baixar nada!) para resolver as URLs diretas de stream de vídeo e áudio.
     Prioriza streams HTTPS diretos para permitir seek remoto instantâneo.
-    Retorna: (video_url, audio_url, video_headers, audio_headers, raw_info, fmt_summary)
+    Retorna: (video_url, audio_url, video_headers, audio_headers, raw_info, fmt_summary, available_at)
     """
     import yt_dlp
 
@@ -223,6 +225,8 @@ def _resolve_remote_streams(
         "socket_timeout": 15,
     }
     ydl_opts.update(get_ytdlp_js_opts())
+    if player_clients:
+        ydl_opts["extractor_args"] = {"youtube": {"player_client": list(player_clients)}}
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -239,23 +243,26 @@ def _resolve_remote_streams(
             (f.get("format_id"), f.get("height"), f.get("protocol"))
             for f in req_list
         ]
+        available_at = float(
+            max([info.get("available_at") or 0] + [f.get("available_at") or 0 for f in req_list])
+        )
 
         if audio_only:
             if requested:
                 audio_fmt = next((f for f in requested if f.get("acodec") != "none"), requested[-1])
                 a_hdr = audio_fmt.get("http_headers") or headers
-                return None, audio_fmt.get("url"), None, a_hdr, info, fmt_summary
-            return None, info.get("url"), None, headers, info, fmt_summary
+                return None, audio_fmt.get("url"), None, a_hdr, info, fmt_summary, available_at
+            return None, info.get("url"), None, headers, info, fmt_summary, available_at
 
         if requested and len(requested) >= 2:
             v_fmt = next((f for f in requested if f.get("vcodec") not in (None, "none")), requested[0])
             a_fmt = next((f for f in requested if f.get("acodec") not in (None, "none") and f is not v_fmt), requested[1])
             v_hdr = v_fmt.get("http_headers") or headers
             a_hdr = a_fmt.get("http_headers") or headers
-            return v_fmt.get("url"), a_fmt.get("url"), v_hdr, a_hdr, info, fmt_summary
+            return v_fmt.get("url"), a_fmt.get("url"), v_hdr, a_hdr, info, fmt_summary, available_at
 
         # Stream único (muxed — vídeo + áudio juntos)
-        return info.get("url"), None, headers, headers, info, fmt_summary
+        return info.get("url"), None, headers, headers, info, fmt_summary, available_at
 
 
 def analyze_trim_source(source: str) -> TrimSourceInfo:
@@ -464,6 +471,38 @@ class MediaTrimmer:
     def is_cancelled(self) -> bool:
         return self._cancel_event.is_set()
 
+    def _wait_until_available(
+        self,
+        available_at: float,
+        on_progress: Optional[Callable[[float, str], None]] = None,
+        safety_margin: float = 1.0,
+        max_wait: float = 60.0,
+        status_template: str = "Aguardando liberação do stream ({sec}s)...",
+    ) -> bool:
+        """Aguarda de forma cancelável até que o timestamp `available_at` da CDN expire."""
+        if not available_at or available_at <= 0:
+            return True
+        wait_sec = (available_at + safety_margin) - time.time()
+        if wait_sec <= 0:
+            return True
+        wait_sec = min(wait_sec, max_wait)
+        log_info(f"[Trimmer] Aguardando liberação do stream ({wait_sec:.1f}s)...")
+        deadline = time.monotonic() + wait_sec
+        last_sec = -1
+        while True:
+            if self._cancel_event.is_set():
+                return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            ceil_left = max(1, int(math.ceil(remaining)))
+            if ceil_left != last_sec:
+                last_sec = ceil_left
+                if on_progress:
+                    on_progress(0.06, status_template.format(sec=ceil_left))
+            if self._cancel_event.wait(min(0.25, remaining)):
+                return False
+
     def _run_ffmpeg(
         self,
         cmd: List[str],
@@ -610,7 +649,7 @@ class MediaTrimmer:
                 if on_progress:
                     on_progress(0.05, "Analisando e obtendo streams diretos...")
 
-                video_url, audio_url, video_headers, audio_headers, _, fmt_summary = _resolve_remote_streams(
+                video_url, audio_url, video_headers, audio_headers, _, fmt_summary, available_at = _resolve_remote_streams(
                     url=source_info.source,
                     audio_only=audio_only,
                     max_height=max_height,
@@ -618,7 +657,9 @@ class MediaTrimmer:
                 if self._cancel_event.is_set():
                     return False, "Recorte cancelado pelo usuário.", None
 
-                log_info(f"[Trimmer] Streams selecionados: {fmt_summary}")
+                wait_hint = max(0.0, available_at - time.time())
+                wait_msg = f" (liberação em {wait_hint:.1f}s)" if wait_hint > 0 else ""
+                log_info(f"[Trimmer] Streams selecionados: {fmt_summary}{wait_msg}")
 
                 has_hls = any(
                     "m3u8" in str(proto or "").lower()
@@ -648,21 +689,58 @@ class MediaTrimmer:
                     mode=mode,
                     audio_headers=audio_headers,
                 )
+                if not self._wait_until_available(available_at, on_progress):
+                    return False, "Recorte cancelado pelo usuário.", None
+
                 if on_progress:
                     on_progress(0.08, f"Baixando e recortando trecho ({engine_label})...")
                 ok, err = self._run_ffmpeg(cmd, clip_duration, on_progress, f"Recortando trecho ({engine_label})")
 
-                # Se a CDN do YouTube recusar o token transitório (403), re-resolve URLs frescas uma vez
+                # Estágio A: se a CDN recusar com 403 por jitter de relógio, aguarda na MESMA sessão antes de renovar
                 if not ok and not self._cancel_event.is_set() and "403" in (err or ""):
-                    log_warning("[Trimmer] HTTP 403 na abertura do stream; renovando URLs diretas...")
+                    log_warning("[Trimmer] HTTP 403 na abertura do stream; aguardando janela de liberação (3s) e tentando novamente...")
+                    if not self._wait_until_available(
+                        time.time() + 3.0,
+                        on_progress,
+                        safety_margin=0.0,
+                        status_template="Aguardando liberação do stream ({sec}s)...",
+                    ):
+                        return False, "Recorte cancelado pelo usuário.", None
+                    if on_progress:
+                        on_progress(0.08, f"Baixando e recortando trecho ({engine_label})...")
+                    ok, err = self._run_ffmpeg(cmd, clip_duration, on_progress, f"Recortando trecho ({engine_label})")
+
+                # Estágio B: se 403 persistir, re-resolve com cliente alternativo (visionos/web) para evitar novo pre-roll
+                if not ok and not self._cancel_event.is_set() and "403" in (err or ""):
+                    log_warning("[Trimmer] HTTP 403 persistiu; renovando streams com cliente alternativo...")
                     if on_progress:
                         on_progress(0.07, "Renovando acesso ao stream...")
-                    video_url, audio_url, video_headers, audio_headers, _, fmt_summary = _resolve_remote_streams(
-                        url=source_info.source,
-                        audio_only=audio_only,
-                        max_height=max_height,
-                    )
+                    is_yt = (source_info.platform == "youtube") or (detect_platform(source_info.source) == "youtube")
+                    if is_yt:
+                        try:
+                            video_url, audio_url, video_headers, audio_headers, _, fmt_summary, available_at = _resolve_remote_streams(
+                                url=source_info.source,
+                                audio_only=audio_only,
+                                max_height=max_height,
+                                player_clients=["visionos", "web"],
+                            )
+                        except Exception as alt_exc:
+                            log_warning(f"[Trimmer] Cliente alternativo falhou ({alt_exc}); tentando clientes padrão...")
+                            video_url, audio_url, video_headers, audio_headers, _, fmt_summary, available_at = _resolve_remote_streams(
+                                url=source_info.source,
+                                audio_only=audio_only,
+                                max_height=max_height,
+                            )
+                    else:
+                        video_url, audio_url, video_headers, audio_headers, _, fmt_summary, available_at = _resolve_remote_streams(
+                            url=source_info.source,
+                            audio_only=audio_only,
+                            max_height=max_height,
+                        )
                     if self._cancel_event.is_set():
+                        return False, "Recorte cancelado pelo usuário.", None
+                    log_info(f"[Trimmer] Streams renovados: {fmt_summary}")
+                    if not self._wait_until_available(available_at, on_progress):
                         return False, "Recorte cancelado pelo usuário.", None
                     cmd_retry, engine_label = build_remote_trim_command(
                         ffmpeg_exe=ffmpeg_exe,
@@ -676,6 +754,8 @@ class MediaTrimmer:
                         mode=mode,
                         audio_headers=audio_headers,
                     )
+                    if on_progress:
+                        on_progress(0.08, f"Baixando e recortando trecho ({engine_label})...")
                     ok, err = self._run_ffmpeg(cmd_retry, clip_duration, on_progress, f"Recortando trecho ({engine_label})")
 
                 # Fallback inteligente caso o container/codec recuse stream copy (não tentar se cancelado ou 403/404)
